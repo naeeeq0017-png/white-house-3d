@@ -42,15 +42,36 @@ export async function load(report: (n: number) => void) {
     "ceiling-mold",
     "newspaper-wall",
     "talisman-door",
+    "tatami-mat",
+    "wainscot-wood",
+    "decrepit-wall",
+    "showa-floor",
+    "kitchen-tile",
+    "concrete-wall",
+    "yard-mud",
+    "fusuma-door",
   ]
-    .flatMap((s, i) => [s, s + "-normal", ...(i < 4 ? [s + "-rough"] : [])])
-    .concat("family-portrait", "family-portrait-cursed", "apparition-face");
+    .flatMap((s) => [s, s + "-normal", s + "-rough"])
+    .concat(
+      "family-portrait",
+      "family-portrait-cursed",
+      "flashlight-cookie",
+      "showa-calendar",
+      "kakejiku-scroll",
+      "shoji-torn",
+      "shoji-torn-normal",
+      "grime-decal",
+      "handprint-decal",
+    );
   await Promise.all(
     list.map(async (name) => {
       const tex = await loader.loadAsync(
-        "./textures/" + name + (name === "apparition-face" ? ".png" : ".jpg"),
+        "./textures/" +
+          name +
+          (/decal$|shoji-torn$/.test(name) ? ".png" : ".jpg"),
       );
-      if (!/-rough|-normal/.test(name)) tex.colorSpace = T.SRGBColorSpace;
+      if (!/-rough|-normal|flashlight-cookie/.test(name))
+        tex.colorSpace = T.SRGBColorSpace;
       tex.wrapS = tex.wrapT = T.RepeatWrapping;
       tex.anisotropy = 4;
       textures.set(name, tex);
@@ -93,7 +114,15 @@ export const materials = () => {
   const plank = (tint: number, tile = 1.8) => surface("wood-plank", tint, tile);
   return {
     wall: surface("wall-plaster", 0xdddcd5, 2.8),
-    floor: surface("wood-floor", 0xb8aca5, 2.25),
+    floor: surface("showa-floor", 0x796651, 2.05),
+    panel: surface("wainscot-wood", 0xc9b39e, 2.4),
+    plaster: surface("decrepit-wall", 0xf1efe7, 2.6),
+    tile: surface("kitchen-tile", 0xc2c6bb, 2.2),
+    fence: surface("concrete-wall", 0xd9ddd8, 2.6),
+    fusuma: surface("fusuma-door", 0xe2d3b9, 0),
+    shoji: surface("shoji-torn", 0xecdfc2, 0),
+    tatami: surface("tatami-mat", 0xead5b6, 1.82),
+    cedar: surface("wood-floor", 0x877360, 2.05),
     ceil: surface("ceiling-mold", 0xaca8a2, 2.7),
     wood: plank(0x91705c),
     trim: plank(0x543829, 1.25),
@@ -108,7 +137,7 @@ export const materials = () => {
     black: solid(0x090909),
     porcelain: solid(0xbcb8aa, 0.32),
     cloth: surface("ceiling-mold", 0xb5b1a9, 1.4),
-    soil: surface("ceiling-mold", 0x353633, 3.5),
+    soil: surface("yard-mud", 0x847a70, 3.5),
     glass: solid(0x0d1217, 0.18, 0.32),
   };
 };

@@ -134,12 +134,19 @@ export const act = (s: Stage) =>
 export class Story {
   stage: Stage = "yard";
   clues = new Set<string>();
+  phone: "silent" | "ringing" | "listening" | "hung-up" = "silent";
   advance(event: string) {
     const s = this.stage;
-    if (s === "living" && ["clock", "photo", "phone"].includes(event)) {
-      this.clues.add(event);
-      if (this.clues.size < 3) return;
-    } else if (s !== event || s === "living" || s === "ending") return;
+    if (s === "living") {
+      if (["clock", "photo", "phone"].includes(event)) {
+        this.clues.add(event);
+        if (this.phone === "silent") this.phone = "ringing";
+      } else if (event === "rotary" && this.phone === "ringing")
+        this.phone = "listening";
+      else if (event === "hangup" && this.phone === "listening")
+        this.phone = "hung-up";
+      if (this.clues.size !== 3 || this.phone !== "hung-up") return;
+    } else if (s !== event || s === "ending") return;
     this.stage = stages[stages.indexOf(s) + 1];
   }
 }
@@ -149,3 +156,18 @@ export function exposed(distance: number, cosAngle: number, visible: boolean) {
 export function concealed(inside: boolean, torch: boolean, breath: boolean) {
   return inside && !torch && breath;
 }
+
+export function searchCue(seconds: number) {
+  const ease = (t: number) => {
+    const f = clamp(t);
+    return f * f * (3 - 2 * f);
+  };
+  return {
+    bend: ease((seconds - 2.1) / 1.45) * (1 - ease((seconds - 7.2) / 1.55)),
+    inspecting: seconds > 0 && seconds < 8.75,
+    leave: seconds >= 9,
+    done: seconds >= 15,
+  };
+}
+export const stairVisitor = (sinceHangup: number) =>
+  sinceHangup >= 0 && sinceHangup < 0.85;

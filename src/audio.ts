@@ -1,5 +1,7 @@
 import type { Pos } from "./rules";
 type Voice =
+  | "camera-gasp"
+  | "rotary-call"
   | "bind"
   | "dont-look"
   | "ending"
@@ -8,6 +10,20 @@ type Voice =
   | "under-bed"
   | "wait"
   | "window-shut";
+const subtitles: Record<Voice, string> = {
+  "camera-gasp": "刚刚……那里有人！",
+  "phone-msg": "「高桥……唐泽不见了……别推开二楼那扇贴符的门……快走！」",
+  "rotary-call":
+    "「别开二楼的门……爸爸手里还拿着绳子……\n他已经站在楼梯口看着你了……」",
+  bind: "「别跑啊……把你绑在这里……」",
+  "under-bed": "「呼吸声……藏在床底下吗……\n我看见你的眼睛了……」",
+  "dont-look": "「嘘……别回头……他在你后面……」",
+  find: "「你……是在找我吗……」",
+  "window-shut": "不可能！这扇窗刚才明明是我自己撬开的！",
+  wait: "「我……一直……在等你……」",
+  ending: "三个人去，只有我一个人回来。\n可我……真的逃出来了吗？",
+};
+type Foley = "rotary-ring" | "floor-creak" | "door-slide" | "sting-scare";
 type Sound =
   | "step"
   | "creak"
@@ -33,7 +49,18 @@ export class AudioField {
     this.ctx.sampleRate * 2,
     this.ctx.sampleRate,
   );
-  voices = new Map<Voice, AudioBuffer>();
+  clips = new Map<string, AudioBuffer>();
+  rain = this.ctx.createBiquadFilter();
+  lastVoice = 0;
+  queue: {
+    source: AudioBufferSourceNode;
+    at: number;
+    end: number;
+    text: string;
+  }[] = [];
+  caption = (text: string, duration: number) => {};
+  ring?: AudioBufferSourceNode;
+  nextSting = 0;
   constructor() {
     const c = this.ctx;
     const data = this.noise.getChannelData(0);
@@ -43,22 +70,19 @@ export class AudioField {
     this.master.connect(compressor).connect(c.destination);
   }
   async load() {
+    const names = [
+      ...Object.keys(subtitles).map((v) => "vo-" + v),
+      "sfx-rotary-ring",
+      "sfx-floor-creak",
+      "sfx-door-slide",
+      "sfx-sting-scare",
+      "amb-night-rain",
+    ];
     await Promise.all(
-      (
-        [
-          "bind",
-          "dont-look",
-          "ending",
-          "find",
-          "phone-msg",
-          "under-bed",
-          "wait",
-          "window-shut",
-        ] as Voice[]
-      ).map(async (name) => {
-        const res = await fetch("./audio/vo-" + name + ".mp3");
+      names.map(async (name) => {
+        const res = await fetch("./audio/" + name + ".mp3");
         if (!res.ok) throw Error(name);
-        this.voices.set(
+        this.clips.set(
           name,
           await this.ctx.decodeAudioData(await res.arrayBuffer()),
         );
@@ -67,6 +91,15 @@ export class AudioField {
   }
   start() {
     void this.ctx.resume();
+    const rain = this.ctx.createBufferSource();
+    rain.buffer = this.clips.get("amb-night-rain")!;
+    rain.loop = true;
+    this.rain.type = "lowpass";
+    const level = this.ctx.createGain();
+    level.gain.value = 0.36;
+    rain.connect(this.rain).connect(level).connect(this.master);
+    rain.start();
+
     for (const f of [39, 41, 53]) {
       const o = this.ctx.createOscillator(),
         g = this.ctx.createGain();
@@ -83,6 +116,22 @@ export class AudioField {
     hum.start();
   }
   listen(p: Pos, d: Pos) {
+    const now = this.ctx.currentTime;
+    this.rain.frequency.setTargetAtTime(
+      Math.max(Math.abs(p.x), Math.abs(p.z)) > 6
+        ? 9400
+        : Math.abs(p.z) > 3.7
+          ? 4100
+          : 1050,
+      now,
+      0.32,
+    );
+    for (const clip of this.queue)
+      if (clip.at <= now && clip.text) {
+        this.caption(clip.text, Math.max(0.8, clip.end - now));
+        clip.text = "";
+      }
+    while (this.queue.length && this.queue[0].end < now) this.queue.shift();
     const l = this.ctx.listener;
     l.positionX.value = p.x;
     l.positionY.value = p.y;
@@ -103,19 +152,52 @@ export class AudioField {
     node.connect(this.master);
     return node;
   }
+  foley(name: Foley, p?: Pos, vol = 1, loop = false) {
+    const c = this.ctx,
+      src = c.createBufferSource(),
+      level = c.createGain();
+    src.buffer = this.clips.get("sfx-" + name)!;
+    src.loop = loop;
+    level.gain.value = vol;
+    src.connect(level).connect(this.pan(p));
+    src.start();
+    if (loop) this.ring = src;
+    return src;
+  }
+  sting() {
+    if (this.ctx.currentTime < this.nextSting) return;
+    this.nextSting = this.ctx.currentTime + 1.6;
+    this.foley("sting-scare");
+  }
+  silence() {
+    this.queue.forEach((q) => q.source.stop());
+    this.queue = [];
+    this.lastVoice = 0;
+  }
   voice(name: Voice, p: Pos, end?: Pos) {
     const c = this.ctx,
       src = c.createBufferSource(),
       pan = this.pan(p) as PannerNode;
-    src.buffer = this.voices.get(name)!;
+    src.buffer = this.clips.get("vo-" + name)!;
+    const at = Math.max(c.currentTime, this.lastVoice);
+    this.lastVoice = at + src.buffer.duration + 0.12;
+    pan.refDistance = 3.6;
+    pan.rolloffFactor = 0.55;
+    this.queue.push({
+      source: src,
+      at,
+      end: this.lastVoice,
+      text: subtitles[name],
+    });
     if (end) {
-      const t = c.currentTime + src.buffer.duration * 0.84;
+      const t = at + src.buffer.duration * 0.84;
       pan.positionX.linearRampToValueAtTime(end.x, t);
       pan.positionY.linearRampToValueAtTime(end.y, t);
       pan.positionZ.linearRampToValueAtTime(end.z, t);
     }
     src.connect(pan);
-    src.start();
+    src.start(at);
+    return this.lastVoice;
   }
   play(name: Sound, p?: Pos, volume = 1) {
     const c = this.ctx,

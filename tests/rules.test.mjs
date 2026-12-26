@@ -6,6 +6,8 @@ import {
   H,
   path,
   Story,
+  searchCue,
+  stairVisitor,
   act,
   exposed,
   concealed,
@@ -41,7 +43,8 @@ test("the three clues can be investigated in any order, the hunt cannot be skipp
   for (const event of ["key", "yard", "phone", "clock", "clock"])
     s.advance(event);
   assert.equal(s.stage, "living");
-  for (const event of ["photo", "mirror", "key"]) s.advance(event);
+  for (const event of ["photo", "rotary", "hangup", "mirror", "key"])
+    s.advance(event);
   assert.equal(s.stage, "seal");
   assert.equal(act(s.stage), 2);
   for (const event of ["seal", "letter", "rope", "window", "bar"])
@@ -63,4 +66,36 @@ test("only a dark hiding place with held breath masks the player", () => {
     for (const torch of [false, true])
       for (const hold of [false, true])
         assert.equal(concealed(inside, torch, hold), inside && !torch && hold);
+});
+
+test("unplugged rotary rings once after the first unique clue and blocks the mirror until hangup", () => {
+  const s = new Story();
+  s.advance("yard");
+  s.advance("rotary");
+  assert.equal(s.phone, "silent");
+  s.advance("photo");
+  assert.equal(s.phone, "ringing");
+  for (const event of ["clock", "phone", "hangup", "mirror"]) s.advance(event);
+  assert.equal(s.stage, "living");
+  s.advance("rotary");
+  assert.equal(s.phone, "listening");
+  s.advance("hangup");
+  assert.equal(s.stage, "mirror");
+  assert.ok(
+    !stairVisitor(-0.01) &&
+      stairVisitor(0) &&
+      stairVisitor(0.84) &&
+      !stairVisitor(0.85),
+  );
+});
+test("the bedside search shows bare feet, bows, stares, rises, then clears the room", () => {
+  assert.equal(searchCue(1.9).bend, 0);
+  assert.ok(searchCue(2.8).bend > 0 && searchCue(2.8).bend < 1);
+  assert.equal(searchCue(4).bend, 1);
+  assert.ok(searchCue(7).inspecting && searchCue(7).bend === 1);
+  assert.ok(
+    !searchCue(9).inspecting && searchCue(9).leave && !searchCue(9).done,
+  );
+  assert.equal(searchCue(9).bend, 0);
+  assert.ok(searchCue(15).done);
 });

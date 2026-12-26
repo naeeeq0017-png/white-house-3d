@@ -1,6 +1,9 @@
 import * as T from "three";
 import {
   box,
+  lamp,
+  cord,
+  oval,
   block,
   rod,
   rand,
@@ -140,19 +143,12 @@ export function garden(m: Mats) {
         yard,
       );
       fence.rotation.y = (axis * PI) / 2;
-      for (let i = -34; i <= 34; i++)
-        box(
-          m.trim,
-          i * 0.37,
-          0.6,
-          0,
-          0.28,
-          1.4 + rand() * 0.33,
-          0.06,
-          fence,
-        ).rotation.z = (rand() - 0.5) * 0.15;
-      for (const y of [0.42, 1.13])
-        box(m.wood, 0, y, -side * 0.07, 25, 0.11, 0.08, fence);
+      box(m.fence, 0, 0.822, 0, 25, 1.68, 0.191, fence);
+      box(m.ceil, 0, 1.72, 0, 25, 0.13, 0.252, fence);
+      for (let k = -6; k <= 6; k++)
+        box(m.fence, k * 2, 0.884, 0, 0.143, 1.77, 0.268, fence);
+      for (let k = 1; k <= 5; k++)
+        box(m.dark, 0, k * 0.307, 0, 25, 0.012, 0.193, fence);
     }
   }
   const foliage = thicket(m);
@@ -295,4 +291,101 @@ export function garden(m: Mats) {
     for (const y of [2.59, 5.74])
       face(stain, i * 2 - 5, y, 5.107, 2, 0.96, yard);
   return foliage;
+}
+export function street(m: Mats) {
+  const gate = group(-8.65, 0, 8.64, yard);
+  block(-8.65, 8.64, 3.36, 0.24);
+  for (let i = 0; i < 5; i++)
+    for (let j = 0; j < 6; j++) {
+      box(
+        m.fence,
+        (j - 2.5) * 0.554,
+        i * 0.268 + 0.131,
+        0,
+        0.55,
+        0.263,
+        0.21,
+        gate,
+      );
+    }
+  box(m.fence, 0, 1.365, 0, 3.46, 0.107, 0.31, gate);
+  box(m.fence, 1.61, 0.87, 0, 0.336, 1.74, 0.334, gate);
+  box(m.ceil, 1.61, 1.77, 0, 0.395, 0.102, 0.384, gate);
+  const pole = group(-7.18, 0, 7.1, yard);
+  block(-7.18, 7.1, 0.37, 0.37);
+  rod(m.fence, v(), v(0, 7.7, 0), 0.166, pole, 0.087);
+  for (const h of [5.58, 6.65, 7.16]) {
+    box(m.dark, 0, h, 0, 1.92, 0.094, 0.141, pole);
+    for (const s of [-1, 1]) {
+      const x = 0.77 * s;
+      rod(m.porcelain, v(x, h, 0), v(x, h + 0.19, 0), 0.068, pole);
+      cord(
+        m.black,
+        [
+          v(x - 11, h + 1.1, -12),
+          v(x - 6, h - 0.91, -6),
+          v(x, h + 0.188, 0),
+          v(x + 8, h - 1, 4.5),
+          v(x + 19, h + 0.16, 11),
+        ],
+        0.015,
+        pole,
+      );
+    }
+  }
+  for (let j = 0; j < 8; j++)
+    box(
+      j % 2 ? m.dark : m.board,
+      0,
+      0.4 + j * 0.143,
+      0,
+      0.322,
+      0.136,
+      0.32,
+      pole,
+    );
+  rod(m.iron, v(0, 3.5, 0), v(1.13, 4.11, 0), 0.047, pole);
+  rod(m.iron, v(0, 3.83, 0), v(1.39, 4.22, 0), 0.051, pole);
+  rod(m.iron, v(1.35, 4.14, 0), v(1.35, 4.27, 0), 0.295, pole, 0.117);
+  const lit = new T.MeshBasicMaterial({ color: 0xadffe6 });
+  oval(lit, 1.35, 4.076, 0, 0.186, 0.096, 0.187, pole);
+  const lampPost = lamp(0x72dacb, 12, -5.83, 3.92, 8.97, 7.8);
+  const ground = new T.BufferGeometry(),
+    verts = new Float32Array(2500 * 6);
+  for (let i = 0; i < verts.length; i += 6) {
+    const x = rand() * 26 - 13,
+      y = rand() * 10,
+      z = rand() * 28 - 12;
+    verts.set([x, y, z, x + 0.012, y + 0.09 + rand() * 0.098, z], i);
+  }
+  ground.setAttribute("position", new T.BufferAttribute(verts, 3));
+  const rain = new T.LineSegments(
+    ground,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      uniforms: { time: { value: 0 } },
+      vertexShader: `uniform float time; varying float a;
+ void main(){vec3 p=position;
+ float h=mod(p.y-time*7.,10.);
+ p.y=h;p.x-=mod(time*.72,4.);
+ a=step(.16,h)*step(h,9.74)*smoothstep(1.,5.,distance(p,cameraPosition));
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
+      fragmentShader: `varying float a;void main(){gl_FragColor=vec4(.18,.235,.27,a*.097);}`,
+    }),
+  );
+  group().add(rain);
+  rain.frustumCulled = false;
+  return (t: number, visible: boolean) => {
+    rain.visible = visible;
+    rain.material.uniforms.time.value = t;
+    const power = visible
+      ? Math.sin(t * 17) * Math.sin(t * 4.1) > 0.84
+        ? 0.08
+        : 1
+      : 0;
+    lit.color.setRGB(0.44 * power, power, 0.86 * power);
+    lampPost.intensity = power * 21;
+  };
 }

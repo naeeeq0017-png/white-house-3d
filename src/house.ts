@@ -1,3 +1,4 @@
+import { stain, shaft } from "./showa";
 import * as T from "three";
 import {
   PI,
@@ -29,7 +30,38 @@ export function house(m: Mats) {
   ) {
     const base = level * H;
     block(x, z, w, d, level);
-    box(m.wall, x, base + y * 0.5, z, w, y, d);
+    const exterior = Math.abs(x) > 5.98 || Math.abs(z) > 4.92;
+    box(exterior ? m.wall : m.plaster, x, base + y * 0.5, z, w, y, d);
+    const across = w > d,
+      length = Math.max(w, d);
+    for (const side of [-1, 1]) {
+      if (exterior && side === Math.sign(across ? z : x)) continue;
+      const cx = across ? x : x + (side * w) / 2,
+        cz = across ? z + (side * d) / 2 : z;
+      const g = group(cx, base, cz, world);
+      g.rotation.y = across ? (side > 0 ? 0 : PI) : (side * PI) / 2;
+      const kitchen = !level && (cz < -1.35 || cz === -1.45);
+      box(kitchen ? m.tile : m.panel, 0, 0.524, 0.013, length, 1.048, 0.027, g);
+      for (const h of [1.02, 1.082])
+        box(m.trim, 0, h, 0.036, length, 0.048, 0.067, g);
+      const count = Math.ceil(length / 2.42);
+      for (let i = 0; i <= count; i++) {
+        const u = (i / count - 0.5) * length;
+        if (length > 1.1) box(m.trim, u, 1.48, 0.029, 0.112, 2.96, 0.102, g);
+      }
+      if (length > 0.79) {
+        stain(0, 2.494, 0.012, Math.min(1.6, length), 0, false, g);
+        stain(
+          -length * 0.21,
+          0.56,
+          0.032,
+          Math.min(1, length * 0.6),
+          0,
+          false,
+          g,
+        );
+      }
+    }
     for (const [height, size, gap] of [
       [0.095, 0.19, 0.065],
       [0.21, 0.035, 0.075],
@@ -76,9 +108,42 @@ export function house(m: Mats) {
         );
       }
       box(m.trim, x, base + top + 0.07, z, w + 0.32, 0.17, 0.34);
-      if (!bottom) continue;
+      if (!bottom) {
+        for (const s of [-1, 1]) {
+          box(m.dark, x, base + 2.766, z + s * 0.105, w, 0.367, 0.045);
+          for (let j = 0; j <= 12; j++)
+            box(
+              m.wood,
+              x + w * (j / 12 - 0.5),
+              base + 2.756,
+              z + s * 0.146,
+              0.036,
+              0.353,
+              0.062,
+            );
+          for (const h of [2.57, 2.93])
+            box(m.trim, x, base + h, z + s * 0.157, w + 0.11, 0.061, 0.071);
+        }
+        continue;
+      }
       box(m.wall, x, base + bottom / 2, z, w, bottom, 0.2);
       block(x, z, w, 0.2, level);
+      box(
+        level || z > 0 ? m.panel : m.tile,
+        x,
+        base + bottom / 2,
+        z - side * 0.118,
+        w,
+        bottom,
+        0.028,
+      );
+      stain(
+        x,
+        base + bottom * 0.57,
+        z - side * 0.14,
+        bottom,
+        side < 0 ? 0 : PI,
+      );
       box(m.trim, x, base + 0.1, z, w, 0.2, 0.27);
       box(m.wood, x, base + bottom, z, w + 0.42, 0.125, 0.49);
       const ht = top - bottom,
@@ -158,6 +223,22 @@ export function house(m: Mats) {
         p.castShadow = true;
         group().add(p);
         papers.push(p);
+        if (z < 0) {
+          const moon = new T.MeshBasicMaterial({ color: 0x638eb6 });
+          for (const s of [-1, 1])
+            box(
+              moon,
+              x + s * (w * 0.5 - 0.03),
+              base + 1.59,
+              z + 0.123,
+              0.013,
+              1.59,
+              0.005,
+            );
+          shaft(x - 0.62, base + 2.18, z + 0.18, 2.97, 0.6, 0);
+          if (x === 2.18 || x === 0)
+            stain(x + 0.29, base + 1.59, z + 0.171, 0.726, 0, true);
+        }
         if (z > 0 && x === 0) {
           const glint = new T.MeshBasicMaterial({ color: 0x846343 });
           box(glint, -0.39, 0, 0.059, 0.17, ht * 0.92, 0.01, win);
@@ -198,8 +279,23 @@ export function house(m: Mats) {
   wall(3.95, 3, -3.15, 0.16, 3.5, 0);
   wall(3.95, 3, 0.15, 0.16, 5.65, 1);
   wall(4.94, 3, 2.88, 1.96, 0.14, 1);
+  // Close the exposed edge of the slab along the outer stair wall.
+  box(m.plaster, 6, 3.1, -0.3, 0.2, 0.22, 6.16);
   // Stairwell open through both slabs, landing returns into the newspaper corridor.
-  box(m.floor, 0, -0.085, 0, 12, 0.17, 10);
+  box(m.tile, 0, -0.091, -3.175, 12, 0.182, 3.65);
+  box(m.floor, 0, -0.085, 1.05, 12, 0.17, 4.8);
+  for (const side of [-1, 1])
+    box(m.floor, side * 3.75, -0.085, 4.225, 4.5, 0.17, 1.55);
+  for (const base of [0, H]) {
+    for (const x of [-5.67, -3.44, -1.29, 1.16, 3.81])
+      box(m.trim, x, base + 2.94, 0, 0.149, 0.133, 9.84);
+    for (const z of [-4.74, -2.51, -0.72, 1.54, 3.83])
+      box(m.trim, -1, base + 2.946, z, 9.84, 0.109, 0.173);
+  }
+  stain(1.551, H + 1.47, -2.839, 0.597, PI, true);
+  stain(3.649, H + 1.873, -2.839, 0.458, PI, true);
+  stain(1.566, H + 2.154, -2.842, 0.747, PI);
+  stain(3.651, H + 1.256, -2.842, 0.648, PI);
   box(m.ceil, 0, 6.3, 0, 12, 0.2, 10);
   for (const [x, z, w, d] of [
     [-1, 0, 10, 10],
@@ -285,11 +381,11 @@ export function house(m: Mats) {
   const sealBlock = block(2.61, -2.72, 1.4, 0.17, 1);
   boards.visible = false;
   let settled = false;
-  const cold = lamp(0xb9cedc, 1.66, 2.45, 5.76, -4.12, 5);
-  lamp(0xb0c6dd, 0.87, -1.42, 4.95, -4.43, 4.5);
+  const cold = lamp(0x89bada, 2.94, 2.45, 5.76, -4.12, 5);
+  lamp(0xb0c6dd, 1.54, -1.42, 4.95, -4.43, 4.5);
   lamp(0x97b2cb, 0.35, -3.7, 1.85, -4.34, 4);
   lamp(0xcbd6f1, 0.46, 4.9, 3.9, -3.76, 5);
-  lamp(0x998679, 0.24, -3.2, 2.45, 0.72, 4.2);
+  lamp(0xaca295, 1.84, -2.92, 2.41, 0.92, 4.3);
   return {
     boards,
     gate,
@@ -304,7 +400,7 @@ export function house(m: Mats) {
           s.position.y = Math.max(0.04, 2 - opening * opening * (2 + i * 0.12));
       }
       door.rotation.y = 1.55 * Math.min(1, opening * 1.24);
-      cold.intensity = 1.66 + attack * (0.78 + 0.76 * Math.sin(t * 47));
+      cold.intensity = 2.94 + attack * (0.78 + 0.76 * Math.sin(t * 47));
       if (attack > 0 || (boards.visible && !settled)) {
         settled = attack === 0;
         for (const [i, p] of papers.entries()) {

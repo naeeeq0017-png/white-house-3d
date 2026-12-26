@@ -1,3 +1,8 @@
+import { street } from "./yard";
+import { Professor } from "./professor";
+import { showa, rotaryPosition } from "./showa";
+import { lamp } from "./model";
+import { searchCue, stairVisitor } from "./rules";
 import * as T from "three";
 import {
   v,
@@ -53,9 +58,10 @@ const objectives: Record<Stage, string> = {
 const clueNames = { photo: "全家福", clock: "挂钟", phone: "桌上的手机" };
 const actions = [
   ["yard", "翻进厨房", -3.7, 1.49, -5, 2.05],
-  ["photo", "查看全家福", -3.78, 1.73, -1.09, 2.63],
+  ["rotary", "接起黑电话", 3.49, 1.07, 1.17, 2.13],
+  ["photo", "查看全家福", -2.96, 1.73, -1.09, 2.63],
   ["clock", "检查停摆的挂钟", -1.93, 1.86, -0.9, 2.39],
-  ["phone", "播放武井的留言", -3.61, 0.96, 1.21, 2.15],
+  ["phone", "播放武井的留言", -3.61, 0.47, 1.21, 2.15],
   ["key", "拾取书房钥匙", 2, 0.99, -0.9, 2.2],
   ["seal", "撕开黄符", 2.61, H + 1.47, -2.72, 2.16],
   ["letter", "读教授的绝笔", 2.64, H + 0.87, 3.14, 2.08],
@@ -74,8 +80,18 @@ export class Game {
   m = materials();
   house = house(this.m);
   rooms = rooms(this.m);
-  hunter = new Hunter(this.m);
-  finale = epilogue(this.m);
+  hunter = new Hunter();
+  visitor = new Professor(true);
+  details = showa(this.m);
+  finale = epilogue(this.m, this.visitor);
+  faceLight = lamp(0xc5ddec, 0, 0, 0, 0, 2.24);
+  visionTime = -1;
+  callEnd = -1;
+  ringTime = 0;
+  killTime = -1;
+  killPosition = v();
+  killRotation = new T.Quaternion();
+  street = street(this.m);
   mode: "title" | "play" | "pause" | "caught" | "end" = "title";
   elapsed = 0;
   phaseTime = 0;
@@ -120,10 +136,17 @@ export class Game {
     return !!this.hidden && this.held.has("Space");
   }
   get free() {
-    return this.mode === "play" && this.vault <= 0 && this.s !== "ending";
+    return (
+      this.mode === "play" &&
+      this.vault <= 0 &&
+      this.s !== "ending" &&
+      this.story.phone !== "listening" &&
+      this.killTime < 0
+    );
   }
   foliage = garden(this.m);
   constructor() {
+    this.audio.caption = (text, duration) => this.say(text, duration);
     bake(world);
     bake(lower);
     bake(upper);
@@ -150,6 +173,7 @@ export class Game {
       13.59 - push * 0.41,
     );
     camera.lookAt(-4.18, 3.79, 3.1);
+    this.street(t, true);
     draw(t, 0.016, true, false, false, 0, 0, 1, 0, true);
   }
   start() {
@@ -157,6 +181,9 @@ export class Game {
       this.audio.start();
       this.say("凌晨两点。武井和唐泽先翻了进去。\n十分钟了，没人出来。", 5);
     } else if (this.mode === "caught") {
+      this.killTime = -1;
+      this.faceLight.intensity = 0;
+      this.hunter.bend = 0;
       this.hidden = "";
       this.hideBlend = 0;
       this.torch = true;
@@ -207,10 +234,6 @@ export class Game {
         : "举起相机，对准它的脸闪光。"
       : "三人去，一人回　　／　　取材自 2ch 洒落怖《幽霊屋敷》";
     el("again").textContent = dead ? "从搜查前重试" : "再探一次";
-    if (dead) {
-      this.audio.play("thump");
-      this.audio.voice("under-bed", camera.position);
-    }
   }
   look(dx: number, dy: number) {
     if (!this.free) return;
@@ -238,11 +261,13 @@ export class Game {
       )
         continue;
       if (
-        id in clueNames
-          ? this.story.clues.has(id)
-          : id === "bed" || id === "closet"
-            ? false
-            : id !== this.s
+        id === "rotary"
+          ? this.story.phone !== "ringing" || this.pos.x > 3.82
+          : id in clueNames
+            ? this.story.clues.has(id)
+            : id === "bed" || id === "closet"
+              ? false
+              : id !== this.s
       )
         continue;
       const delta = v(x, y, z).sub(camera.position),
@@ -300,6 +325,13 @@ export class Game {
         this.vaultStart.copy(this.pos);
         this.audio.play("glass", windowPos);
         return;
+      case "rotary":
+        this.audio.ring?.stop();
+        this.audio.play("click", rotaryPosition);
+        this.dv = false;
+        this.held.clear();
+        this.callEnd = this.audio.voice("rotary-call", rotaryPosition);
+        break;
       case "photo":
         this.say(
           "两年前，教授杀了妻子和两个女儿。\n照片里，他的手搭在谁肩上？",
@@ -313,7 +345,7 @@ export class Game {
         break;
       case "phone":
         this.audio.voice("phone-msg", v(-3.6, 1, 1.2));
-        this.say("「高桥……唐泽不见了……别推开二楼那扇贴符的门……」", 6.2);
+
         break;
       case "key":
         this.audio.play("chain", undefined, 0.37);
@@ -323,7 +355,7 @@ export class Game {
       case "seal":
         this.sealTime = this.elapsed;
         this.house.sealBlock.disabled = true;
-        this.audio.play("door", door);
+        this.audio.foley("door-slide", door);
         break;
       case "letter":
         this.say(
@@ -337,10 +369,10 @@ export class Game {
         this.rooms.image.map = tex("family-portrait-cursed");
         this.rooms.photo.rotation.z = -0.115;
         this.audio.voice("window-shut", camera.position);
-        this.say("糟了……进来的厨房窗户……", 4.45);
+
         break;
       case "window":
-        this.say("钉子从外面打了进来。\n「你在找我吗……」", 4);
+        this.say("钉子从外面打了进来。", 2.1);
         this.hunter.appear(4.85, 0.107, 2.5);
         this.audio.voice("find", v(2, 1, -2));
         this.audio.play("ghost", this.hunter.p);
@@ -357,6 +389,7 @@ export class Game {
         this.searched = this.unsafe = 0;
         if (id === "bed" && this.s === "hide") {
           this.stage("hide");
+          this.audio.voice("bind", v(-3.61, H + 1.4, -2.74));
           this.hunter.appear(-3.61, H, -3.7);
           this.hunter.root.rotation.y = 0;
           this.rooms.bar.visible = true;
@@ -371,6 +404,8 @@ export class Game {
         return;
     }
     this.stage(id);
+    if (this.story.phone === "ringing" && !this.ringTime)
+      this.ringTime = this.elapsed + 0.52;
   }
   toggle() {
     if (!this.free || this.hidden) return;
@@ -396,28 +431,41 @@ export class Game {
       h.stun = 3.5;
       this.say("趁现在，快走！", 1.7);
     }
-    if (
-      this.pos.y < 0.3 &&
-      this.pos.z > -0.99 &&
-      hits(this.rooms.ghost.position)
-    ) {
-      this.rooms.ghost.visible = true;
+    if (this.pos.y < 0.3 && this.pos.z > -0.99 && hits(this.rooms.ghost)) {
+      this.reveal(false);
       if (this.s === "mirror") {
         this.stage("mirror");
         this.rooms.key.visible = true;
+        this.audio.voice("camera-gasp", camera.position);
         this.audio.voice(
           "dont-look",
-          camera.position.clone().add(v(0, 0, 0.87)),
+          camera.position.clone().add(v(0, 0, 0.68)),
         );
-        this.say("「别回头……」　镜子下面有把钥匙。", 3.6);
+        this.audio.sting();
       }
     }
-    if (
-      this.pos.y > 3 &&
-      this.pos.z < -2.85 &&
-      hits(this.rooms.upstairs.position)
-    )
-      this.rooms.upstairs.visible = true;
+    if (this.pos.y > 3 && this.pos.z < -2.85 && hits(this.rooms.upstairs))
+      this.reveal(true);
+  }
+  reveal(upstairs: boolean) {
+    const actor = this.visitor;
+    actor.root.visible = true;
+    actor.root.scale.setScalar(1.29);
+    // Project the lower rim into view space. The figure disappears behind
+    // the frame even when the photograph is taken while crouched.
+    const rim = upstairs ? v(-5.77, H + 0.865, -3.83) : v(2, 1.063, -1.071);
+    const eye = camera.position;
+    const slope =
+      (eye.y - rim.y) / Math.max(0.1, upstairs ? eye.x - rim.x : eye.z - rim.z);
+    actor.mirrorPlane.setFromNormalAndCoplanarPoint(
+      (upstairs ? v(-slope, 1, 0) : v(0, 1, -slope)).normalize(),
+      rim,
+    );
+    if (upstairs) actor.root.position.set(-5.65, H - 0.33, -3.82);
+    else actor.root.position.set(2, -0.304, -0.988);
+    actor.root.rotation.y = upstairs ? PI / 2 : 0;
+    actor.pose(0.08, this.elapsed, camera.position);
+    this.audio.sting();
   }
   walk(dt: number) {
     const key = (code: string) => +this.held.has(code);
@@ -478,16 +526,19 @@ export class Game {
         this.torch = true;
         this.stage("yard");
       }
-    } else if (!this.hidden && this.hideBlend <= 0.01) bob = this.walk(dt);
+    } else if (this.free && !this.hidden && this.hideBlend <= 0.01)
+      bob = this.walk(dt);
     this.hideBlend = damp(this.hideBlend, this.hidden ? 1 : 0, dt, 6.2);
     camera.position.copy(this.pos);
+    if (this.pos.y === 0 && Math.abs(this.pos.x) < 1.49 && this.pos.z < 5)
+      camera.position.y -= 0.13 * clamp((this.pos.z - 3.4) * 6);
     camera.position.y += this.eye + bob + 0.009 * Math.sin(this.elapsed * 2);
     camera.rotation.set(this.pitch, this.yaw, 0.002 * Math.sin(this.bobPhase));
     if (this.hideBlend > 0.01) {
       const f = this.hideBlend;
       const inBed = this.hidden ? this.hidden === "bed" : this.pos.x < -1.5;
       const target = inBed
-        ? v(-3.61, H + 0.42, 3.35)
+        ? v(-3.61, H + 0.273, 2.916)
         : v(-0.54, H + 1.37, 0.45);
       if (this.hidden) {
         camera.position.copy(this.hideOrigin);
@@ -509,11 +560,96 @@ export class Game {
       camera.position.lerp(target, clamp((f - 0.41) / 0.59));
       camera.position.y = height;
     }
-    camera.fov = damp(camera.fov, this.dv ? 54 : this.running ? 72 : 67, dt);
+    camera.fov = damp(
+      camera.fov,
+      this.hidden === "bed" ? 60 : this.dv ? 54 : this.running ? 72 : 67,
+      dt,
+    );
     camera.updateProjectionMatrix();
     return bob;
   }
 
+  telephoneShot(dt: number) {
+    if (this.story.phone !== "listening") return 1;
+    const offset = this.audio.ctx.currentTime - this.callEnd;
+    if (offset >= 0 && this.visionTime < 0) this.visionTime = this.elapsed;
+    const since = this.visionTime < 0 ? offset : this.elapsed - this.visionTime;
+    el("prompt").textContent = "";
+    if (since < -0.55) return clamp((-since - 0.55) * 5);
+    if (since > 0.85) {
+      this.faceLight.intensity = 0;
+      this.audio.sting();
+      this.stage("hangup");
+      this.snap = true;
+      return 0;
+    }
+    camera.position.set(4.94, 2.92, -0.22);
+    camera.lookAt(4.94, 4.29, -3.52);
+    if (stairVisitor(since)) {
+      const actor = this.visitor;
+      actor.root.visible = true;
+      actor.root.scale.setScalar(1);
+      actor.mirrorPlane.set(v(0, 1, 0), 10);
+      actor.neckPitch = 0.38;
+      actor.root.position.set(4.94, H, -3.48);
+      actor.root.rotation.y = 0;
+      actor.pose(dt, this.elapsed, camera.position);
+      this.faceLight.position.set(4.47, 4.89, -2.708);
+      this.faceLight.intensity = 3.1 + 0.86 * Math.sin(since * 48);
+    }
+    return clamp((since + 0.55) * 5);
+  }
+  capturePlayer() {
+    if (this.killTime >= 0) return;
+    this.killTime = 0;
+    this.killPosition.copy(camera.position);
+    this.killRotation.copy(camera.quaternion);
+    this.audio.silence();
+    this.audio.foley("sting-scare");
+    this.audio.play("thump");
+    this.dv = false;
+    el("hud").hidden = true;
+    el("subtitle").style.opacity = "0";
+  }
+  killShot(dt: number) {
+    const k = (this.killTime += dt),
+      h = this.hunter;
+    h.pose(dt, this.elapsed, this.killPosition, 0, h.bend, false, true);
+    const eye = h.eye,
+      forward = v(0, 0, 1).applyQuaternion(
+        h.bones.head.getWorldQuaternion(new T.Quaternion()),
+      );
+    const f = 1 - Math.pow(1 - clamp(k / 0.24), 3);
+    camera.position
+      .copy(this.killPosition)
+      .lerp(eye.clone().addScaledVector(forward, 0.42), f);
+    camera.lookAt(eye.x, eye.y - 0.044, eye.z);
+    camera.quaternion.copy(
+      this.killRotation.clone().slerp(camera.quaternion, f),
+    );
+    camera.rotateZ(0.054 * Math.sin(k * 92));
+    camera.rotateX(0.019 * Math.cos(k * 127));
+    camera.fov = 55 + Math.sin(k * 31) * 2;
+    camera.updateProjectionMatrix();
+    this.faceLight.position.copy(eye).addScaledVector(forward, 0.39);
+    this.faceLight.position.y += 0.133;
+    this.faceLight.intensity = 0.87 + 0.34 * Math.sin(k * 91);
+    draw(
+      this.elapsed,
+      dt,
+      false,
+      false,
+      false,
+      0,
+      1,
+      clamp((0.99 - k) * 9),
+      0,
+      false,
+      Infinity,
+      clamp((k - 0.71) * 5),
+    );
+    if (k > 1.07) this.finish(true);
+  }
   pursuit(dt: number) {
     const h = this.hunter;
     if (!h.root.visible) return;
@@ -522,9 +658,9 @@ export class Game {
     const safe = concealed(!!this.hidden, this.torch, this.breathHeld);
     const goal =
       s === "search"
-        ? this.searched > 4.7
+        ? searchCue(this.searched).leave
           ? v(-3.61, H, -3.8)
-          : v(-3.61, H, 1.89)
+          : v(-3.6, H, 1.746)
         : undefined;
     h.update(
       dt,
@@ -536,17 +672,25 @@ export class Game {
       this.pry > 0,
       goal,
       safe,
+      camera.position,
+      searchCue(this.searched).bend,
     );
     const distance = h.p.distanceTo(this.pos);
     this.fear = damp(this.fear, clamp(1 - distance / 8) + 0.1, dt, 2);
     if (s === "search") {
+      this.faceLight.position.set(-3.43, H + 0.446, 2.801);
+      this.faceLight.intensity = 0.258 + 0.065 * Math.sin(t * 4);
       if (this.searched || h.p.distanceTo(goal!) < 0.29) {
         const prev = this.searched;
         this.searched += dt;
-        if (prev === 0) this.audio.voice("bind", v(-3.6, H + 0.76, 2));
-        if (prev < 3.55 && this.searched >= 3.55)
-          this.audio.voice("under-bed", v(-3.23, H + 0.62, 1.88));
-        if (this.searched > 10.35) {
+        const cue = searchCue(this.searched);
+        if (!cue.leave) {
+          h.root.rotation.y = damp(h.root.rotation.y, 0, dt, 13);
+          h.p.x = damp(h.p.x, -3.61, dt);
+        }
+        if (prev === 0) this.audio.voice("under-bed", v(-3.61, H + 0.44, 2.24));
+        if (cue.done) {
+          this.faceLight.intensity = 0;
           this.stage("search");
           h.memory = 0;
           h.patrol = 3;
@@ -554,9 +698,10 @@ export class Game {
           this.say("等它走远。衣柜旁的桌上有根撬棍。", 3);
         }
       }
-      if (this.phaseTime > 2.2 && this.searched < 5.7) {
+      if (this.phaseTime > 2.45 && this.searched < 8.75) {
         this.unsafe = safe ? Math.max(0, this.unsafe - dt) : this.unsafe + dt;
-        if (this.unsafe > 0.73) this.finish(true);
+        if (this.unsafe > (searchCue(this.searched).inspecting ? 0.16 : 0.69))
+          this.capturePlayer();
       }
     } else if (
       s !== "escape" &&
@@ -567,9 +712,9 @@ export class Game {
       clear(this.pos, h.p, blocks) &&
       this.hideBlend < 0.5
     )
-      this.finish(true);
+      this.capturePlayer();
     else if (this.hidden && !safe && distance < 1.68) {
-      if ((this.unsafe += dt) > 1.45) this.finish(true);
+      if ((this.unsafe += dt) > 1.45) this.capturePlayer();
     }
   }
   interactions(dt: number) {
@@ -609,7 +754,11 @@ export class Game {
       .map(([, name]) => name);
     const goal =
       this.s === "living"
-        ? "调查客厅的" + remaining.join("、")
+        ? this.story.phone === "ringing"
+          ? "楼梯旁的黑电话响了　·　E 接听"
+          : this.story.phone === "listening"
+            ? ""
+            : "调查客厅的" + remaining.join("、")
         : this.s === "seal" && this.pos.y > 3
           ? "走廊左侧，撕开门上的黄符"
           : objectives[this.s];
@@ -642,7 +791,23 @@ export class Game {
     const t = this.elapsed;
     const every = (n: number) => Math.floor(t / n) > Math.floor((t - dt) / n);
     if (every(1.8)) this.audio.play("drip", v(-0.55, 1, -4.42));
-    if (every(4.5)) this.audio.play("wind", v(-2, 5, -4));
+    if (every(13.4) && this.pos.y < 1 && this.s !== "yard")
+      this.audio.foley("floor-creak", v(2.64, H, 1.26), 0.64);
+    if (this.story.phone === "ringing" && t > this.ringTime && !this.audio.ring)
+      this.audio.foley("rotary-ring", rotaryPosition, 0.73, true);
+    const back =
+      camera
+        .getWorldDirection(v())
+        .dot(this.details.rocker.position.clone().sub(camera.position)) < 0;
+    if (
+      this.details.update(
+        t,
+        dt,
+        this.story.phone === "listening",
+        this.s !== "yard" && back && this.pos.y < 1.4,
+      )
+    )
+      this.audio.foley("floor-creak", this.details.rocker.position, 0.7);
     if (this.clock && every(0.5)) this.audio.play("tick", v(-1.93, 1.64, -1));
     if (this.fear > 0.13 && (this.heart -= dt) <= 0) {
       this.audio.play(
@@ -698,13 +863,19 @@ export class Game {
     this.phaseTime += dt;
     const t = this.elapsed;
     if (t > this.subtitleEnd) el("subtitle").style.opacity = "0";
+    if (this.killTime >= 0) {
+      this.killShot(dt);
+      return;
+    }
     if (this.s === "ending") {
+      this.visitor.root.scale.setScalar(1);
+      this.visitor.mirrorPlane.set(v(0, 1, 0), 10);
       const fade = this.finale(this.phaseTime, this.audio, (s, d) =>
         this.say(s, d),
       );
       this.audio.listen(camera.position, camera.getWorldDirection(v()));
       draw(t, dt, false, false, false, 0, 0, fade, 0);
-      if (this.phaseTime > 19.4) this.finish(false);
+      if (this.phaseTime > 25.9) this.finish(false);
       return;
     }
     const bob = this.view(dt);
@@ -714,8 +885,10 @@ export class Game {
     this.pursuit(dt);
     const age = t - this.shootTime;
     const burst = this.capture ? 1 : clamp(1 - age / 0.16);
-    if (!burst) this.rooms.ghost.visible = this.rooms.upstairs.visible = false;
+    if (!burst) this.visitor.root.visible = false;
+    const cut = this.telephoneShot(dt);
     const yard = this.s === "yard" || this.pos.z > 5;
+    this.street(t, yard);
     outside.visible = this.foliage.visible =
       yard ||
       this.s === "escape" ||
@@ -728,9 +901,10 @@ export class Game {
       this.dv,
       burst,
       this.fear,
-      this.s === "escape" ? clamp((7.15 - this.pos.z) / 1.35) : 1,
+      this.s === "escape" ? clamp((7.15 - this.pos.z) / 1.35) : cut,
       bob,
       this.snap,
+      this.hunter.root.visible ? this.hunter.p.distanceTo(this.pos) : Infinity,
     );
     this.snap = false;
     if (this.capture) {

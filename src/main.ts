@@ -1,13 +1,15 @@
+import { loadModels } from "./assets";
 import "./style.css";
 import { Game, el } from "./game";
 import { load } from "./model";
-import { renderer } from "./render";
+import { renderer, sampleFrame } from "./render";
 
 async function boot() {
   const start = el("start") as HTMLButtonElement;
-  await load(
-    (f) => (start.textContent = "载入中　" + Math.floor(f * 95) + "%"),
-  );
+  await Promise.all([
+    loadModels(),
+    load((f) => (start.textContent = "载入中　" + Math.floor(f * 95) + "%")),
+  ]);
   const game = new Game();
   await game.audio.load();
   game.intro(0);
@@ -65,6 +67,8 @@ async function boot() {
   });
   let last = performance.now();
   function loop(now: number) {
+    if (game.mode === "play" || game.mode === "title")
+      sampleFrame((now - last) / 1000);
     const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
     last = now;
     if (game.mode === "title") game.intro(now * 0.001);

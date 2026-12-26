@@ -1,9 +1,10 @@
 import * as T from "three";
-import { box, group, face, lamp, tex, oval, type Mats } from "./model";
+import { box, group, lamp, oval, type Mats } from "./model";
 import { clamp } from "./rules";
 import { camera } from "./render";
 import type { AudioField } from "./audio";
-export function epilogue(m: Mats) {
+import { Professor } from "./professor";
+export function epilogue(m: Mats, actor: Professor) {
   const room = group(50, 0, 0);
   room.visible = false;
   box(m.floor, 0, -0.09, 0, 6, 0.18, 6, room);
@@ -15,7 +16,7 @@ export function epilogue(m: Mats) {
   for (const side of [-1, 1])
     box(m.wall, side * 3, 1.55, 0, 0.15, 3.1, 6, room);
   box(m.trim, 0, 0.86, -2, 2.6, 0.12, 0.43, room);
-  box(m.glass, 0, 1.68, -2.41, 2.85, 2.09, 0.1, room);
+  box(m.glass, 0, 1.68, -3.34, 5.12, 4.1, 0.1, room);
   for (const x of [-1.12, 0, 1.12])
     box(m.paint, x, 1.68, -2, 0.074, 1.72, 0.11, room);
   for (const s of [-1, 1])
@@ -46,16 +47,8 @@ export function epilogue(m: Mats) {
   );
   lamp(0xffb26b, 1.85, -1.39, 1.28, -0.68, 4, room);
   const latch = box(m.brass, 0.04, 1.41, -1.91, 0.248, 0.046, 0.075, room);
-  const apparition = face(
-    new T.MeshBasicMaterial({ map: tex("apparition-face"), transparent: true }),
-    0.49,
-    1.58,
-    -2.19,
-    1.33,
-    1.77,
-    room,
-  );
   let prev = 0;
+  const cold = lamp(0xacc6e9, 0, 50.29, 1.81, -1.829, 1.8);
   return (
     t: number,
     audio: AudioField,
@@ -72,8 +65,13 @@ export function epilogue(m: Mats) {
     );
     latch.position.x = 0.04 + 0.154 * clamp((t - 7.48) * 5);
     if (cue(7.48)) audio.play("click", { x: 50, y: 1.4, z: -2 });
-    apparition.visible = t > 8.47 && t < 9.38;
-    apparition.position.z = -2.29 + 0.219 * clamp((t - 8.47) * 3);
+    actor.root.visible = t > 8.47 && t < 9.38;
+    cold.intensity = actor.root.visible ? 2.17 : 0;
+    if (actor.root.visible) {
+      actor.root.position.set(50.49, 0, -2.96 + 0.54 * clamp((t - 8.47) * 4));
+      actor.root.rotation.y = 0;
+      actor.pose(Math.min(0.1, t - prev), t, camera.position);
+    }
     if (cue(8.5)) {
       audio.play("thump");
       audio.voice(
@@ -81,11 +79,9 @@ export function epilogue(m: Mats) {
         { x: 49.6, y: 1.51, z: 0.94 },
         { x: 51.56, y: 1.45, z: 0.96 },
       );
-      say("「我……在等你……」", 3.2);
     }
     if (cue(12.48)) {
       audio.voice("ending", camera.position);
-      say("三个人去，只有我一个人回来。\n可我……真的逃出来了吗？", 6.1);
     }
     prev = t;
     return clamp((t - 4) * 0.79) * clamp((9.39 - t) * 14);

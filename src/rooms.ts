@@ -1,3 +1,4 @@
+import { furniture } from "./assets";
 import * as T from "three";
 import {
   PI,
@@ -46,8 +47,6 @@ function table(
 }
 const print = (map: T.Texture) =>
   new T.MeshStandardMaterial({ map, roughness: 0.56 });
-const flat = (map: T.Texture) =>
-  new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
 function documents(m: Mats) {
   const note = print(
     painted(384, 512, (c) => {
@@ -234,72 +233,8 @@ function kitchen(m: Mats) {
   }
   return drop;
 }
-function clock(m: Mats) {
-  const a = group(-1.93, 1.94, -1.06);
-  box(m.trim, 0, -0.25, 0, 0.568, 1.15, 0.248, a);
-  box(m.dark, 0, -0.42, 0.13, 0.447, 0.67, 0.045, a);
-  for (const s of [-1, 1])
-    rod(
-      m.wood,
-      v(s * 0.242, -0.77, 0.137),
-      v(s * 0.242, 0.32, 0.137),
-      0.036,
-      a,
-    );
-  for (const h of [-0.843, 0.302])
-    for (let j = 0; j < 3; j++)
-      box(m.wood, 0, h + j * 0.043, 0, 0.61 + 0.037 * j, 0.043, 0.378, a);
-  oval(m.trim, 0, 0.41, 0, 0.287, 0.132, 0.136, a);
-  const dial = print(
-    painted(512, 512, (c) => {
-      c.fillStyle = "#d1bb90";
-      c.fillRect(0, 0, 512, 512);
-      c.translate(256, 256);
-      c.fillStyle = "#211913";
-      c.textAlign = "center";
-      c.font = "bold 45px Georgia";
-      for (let i = 0; i < 60; i++) {
-        c.rotate(PI / 30);
-        c.fillRect(-2, -241, 4, i % 5 ? 10 : 22);
-        if (i % 5 === 4)
-          c.fillText(
-            [
-              "I",
-              "II",
-              "III",
-              "IV",
-              "V",
-              "VI",
-              "VII",
-              "VIII",
-              "IX",
-              "X",
-              "XI",
-              "XII",
-            ][Math.floor(i / 5)],
-            0,
-            -167,
-          );
-      }
-    }),
-  );
-  rod(dial, v(0, 0, 0.154), v(0, 0, 0.207), 0.248, a, 0.248, 48);
-  ring(m.brass, 0, 0, 0.214, 0.248, 0.017, a);
-  for (const [h, r] of [
-    [0.16, -1.13],
-    [0.207, -1.78],
-  ]) {
-    const hand = group(0, 0, 0.225, a);
-    box(m.black, 0, h * 0.43, 0, 0.015, h, 0.01, hand);
-    hand.rotation.z = r;
-  }
-  const pend = group(0, -0.217, 0.173, a);
-  box(m.brass, 0, -0.21, 0, 0.02, 0.412, 0.016, pend);
-  oval(m.brass, 0, -0.4, 0, 0.112, 0.112, 0.032, pend);
-  return { a, pend };
-}
 function belongings(m: Mats) {
-  const phone = group(-3.61, 0.865, 1.21, lower);
+  const phone = group(-3.61, 0.445, 1.21, lower);
   phone.rotation.y = 0.54;
   box(m.iron, 0, 0, 0, 0.108, 0.032, 0.169, phone);
   for (let i = 0; i < 12; i++)
@@ -386,7 +321,7 @@ function bedroom(m: Mats) {
     const x = pos.getX(i),
       u = 0.5 - pos.getY(i);
     const length =
-      0.565 +
+      0.459 +
       0.036 * Math.cos(15 * x) +
       0.01 * Math.sin(31 * x) +
       0.132 * x * x;
@@ -398,7 +333,7 @@ function bedroom(m: Mats) {
     );
   }
   fabric.geometry.computeVertexNormals();
-  lamp(0x9ac2df, 1.66, -4.24, H + 0.35, 2.27, 3.6);
+  lamp(0x9ac2df, 1.73, -4.24, H + 0.44, 2.27, 3.6);
   box(m.trim, -3.52, H + 2.77, 0.1, 4.8, 0.29, 0.32, upper);
   const loop = group(-3.03, H + 2.75, 0.1);
   const hemp = solid(0x866844);
@@ -456,43 +391,35 @@ function noh(m: Mats) {
 }
 export function rooms(m: Mats) {
   const drop = kitchen(m);
-  table(m, -4, 0, 1.77, 1.62, 2.32);
-  chair(m, -2.22, 0, 2.2);
+  table(m, -4, 0, 1.77, 1.62, 2.32, 0.38);
+  for (const z of [0.25, 3.25])
+    box(m.cloth, -4, 0.085, z, 0.57, 0.095, 0.52, lower).rotation.y = z * 0.22;
   table(m, 2, 0, -0.926, 1.54, 0.54, 0.868);
-  const photo = group(-3.78, 1.73, -1.152);
-  box(m.trim, 0, 0, 0, 1.978, 1.49, 0.113, photo);
+  const photo = group(-2.96, 1.712, -1.126);
+  const frame = furniture("picture-frame", 0.967, 0, -0.483, 0);
+  photo.add(frame);
+  frame.getObjectByName("fancy_picture_frame_01_canvas")!.visible = false;
   const image = print(tex("family-portrait"));
-  face(image, 0, 0, 0.06, 1.979, 1.49, photo);
-  const { a, pend } = clock(m);
+  const picture = face(image, 0, 0, 0.014, 1.127, 0.844, photo);
+  const uv = picture.geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, 0.195 + uv.getX(i) * 0.606, 0.217 + uv.getY(i) * 0.572);
+  const clock = furniture("grandfather-clock", 2.05, -1.927, 0.048, -0.832);
+  const minute = clock.getObjectByName(
+    "vintage_grandfather_clock_01_MinuteHand",
+  )!;
+  block(-1.927, -0.832, 0.617, 0.473);
   box(m.trim, 2, 1.897, -1.177, 1.51, 1.86, 0.135, lower);
   const mirror = m.ceil.clone();
   mirror.color.set(0x33383a);
-  mirror.roughness = 0.18;
+  mirror.roughness = 0.52;
+  mirror.normalScale.set(0.136, 0.136);
   box(mirror, 2, 1.897, -1.096, 1.367, 1.71, 0.04, lower);
-  const ghost = face(
-    flat(tex("apparition-face")),
-    2,
-    1.83,
-    -1.05,
-    1.03,
-    1.38,
-    group(),
-  );
-  ghost.visible = false;
-  const upstairs = face(
-    flat(tex("apparition-face")),
-    -5.81,
-    4.91,
-    -3.83,
-    1,
-    1.33,
-    group(),
-    PI / 2,
-  );
+  const ghost = v(2, 1.83, -1.05),
+    upstairs = v(-5.764, 4.91, -3.83);
   box(m.trim, -5.844, 4.95, -3.83, 0.07, 1.91, 1.63, upper);
   box(mirror, -5.802, 4.95, -3.83, 0.04, 1.78, 1.48, upper);
-  upstairs.position.x = -5.764;
-  upstairs.visible = false;
+
   table(m, 2.63, H, 3.21, 2.28, 0.94);
   table(m, 0.07, H, 2.49, 1.71, 0.71, 0.59);
   documents(m);
@@ -523,8 +450,7 @@ export function rooms(m: Mats) {
     bar,
     mask,
     update(t: number, ticking: boolean) {
-      pend.rotation.z = ticking ? 0.36 * Math.sin(t * PI * 2) : 0.06;
-      a.rotation.z = ticking ? 0.035 * Math.sin(t * PI * 2) : 0;
+      minute.rotation.z = ticking ? -0.025 * Math.floor((t % 60) * 2) : 0;
       loop.rotation.z = 0.086 * Math.sin(t * 1.58);
       loop.rotation.x = 0.054 * Math.cos(t * 1.35);
       drop.position.y = 1.236 - 0.224 * ((t % 1.8) / 1.8) ** 5;
