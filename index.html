@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>白房子 · THE WHITE HOUSE</title>
+  </head>
+  <body>
+    <svg width="0" height="0" aria-hidden="true">
+      <filter id="ink">
+        <feTurbulence
+          type="fractalNoise"
+          baseFrequency=".54"
+          numOctaves="3"
+          result="grain"
+        />
+        <feColorMatrix
+          in="grain"
+          type="matrix"
+          values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2 0 0 0 -.43"
+          result="grainMask"
+        />
+        <feComposite in="SourceGraphic" in2="grainMask" operator="in" />
+      </filter>
+    </svg>
+    <section id="title">
+      <div id="identity">
+        <div class="byline"><i></i> 洒落怖　／　幽霊屋敷</div>
+        <h1>白房子</h1>
+        <div class="eng">THE WHITE HOUSE</div>
+        <button id="start" disabled>进入中</button>
+      </div>
+      <div id="tip">
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        >
+          <path
+            d="M3 16v-4a9 9 0 0118 0v4M3 14h4v7H5a2 2 0 01-2-2zM21 14h-4v7h2a2 2 0 002-2z"
+          /></svg
+        >建议佩戴耳机　 ·　 含闪光与惊吓场面
+      </div>
+    </section>
+    <section id="hud" hidden>
+      <div id="goal"></div>
+      <div id="dot"></div>
+      <div id="dv" hidden>
+        <div class="rec"><b>●</b> REC　02:17</div>
+        <span class="battery"></span>
+        <div id="focus"></div>
+        <div class="cap">ϟ　<progress id="charge" max="4.5"></progress></div>
+        <span class="format">SP　16:9　DV</span>
+      </div>
+      <div id="prompt"></div>
+      <progress id="pry" max="3.2" hidden></progress>
+      <canvas id="lcd" width="480" height="270" hidden></canvas>
+    </section>
+    <div id="subtitle"></div>
+    <section id="pause" class="panel" hidden>
+      <h2>暂停</h2>
+      <div class="help">
+        <p><em>W A S D</em>移动　 <em>Shift</em>奔跑　 <em>C</em>蹲下</p>
+        <p><em>F</em>手电　 <em>E</em>调查 / 躲藏　 <em>Space</em>屏息</p>
+        <p><em>Q / 右键</em>相机　 <em>左键</em>闪光拍照</p>
+      </div>
+      <label
+        >鼠标灵敏度
+        <input type="range" id="sensitivity" min="25" max="200" value="100"
+      /></label>
+      <button id="resume">继续</button>
+    </section>
+    <section id="end" class="panel" hidden>
+      <h2 id="result"></h2>
+      <p id="summary"></p>
+      <button id="again"></button>
+    </section>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
