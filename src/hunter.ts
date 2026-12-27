@@ -40,7 +40,7 @@ export class Hunter extends Professor {
   attention = new Attention();
   stun = 0;
   patrol = 2;
-  step = 0;
+  reaching = 0;
   trail: Pos[] = [];
   planned = v(99);
   pending?: SoundEvent;
@@ -54,7 +54,14 @@ export class Hunter extends Professor {
     this.p.set(x, y, z);
     this.root.rotation.y = Math.PI / 2;
     this.attention.reset(2.4);
-    this.stun = this.step = this.bend = this.neckPitch = this.neckYaw = 0;
+    this.motion.reset();
+    this.flinch =
+      this.stun =
+      this.reaching =
+      this.bend =
+      this.neckPitch =
+      this.neckYaw =
+        0;
     this.pending = undefined;
     this.patrol = y > 2 ? 1 : 2;
     this.planned.setScalar(99);
@@ -118,7 +125,12 @@ export class Hunter extends Professor {
     this.pending = undefined;
     if (!s.script && !this.stun) {
       const before = a.mode;
+      const primed = a.reach > 0;
       a.tick(dt, this.p, seeing ? player : undefined, noise, s.torch, s.low);
+      if (!primed && a.reach > 0 && !a.warning) {
+        audio.play("rasp", this.eye, 0.85);
+        a.warning = 1.34;
+      }
       if (a.mode === "search" && before !== "search")
         this.scan = this.root.rotation.y;
     }
@@ -137,7 +149,11 @@ export class Hunter extends Professor {
         : a.mode === "search"
           ? 0
           : a.mode === "chase"
-            ? 2.51
+            ? a.striking
+              ? 3.46
+              : a.reach
+                ? 1.45
+                : 2.51
             : a.mode === "investigate"
               ? a.source === "chain"
                 ? 3.2
@@ -146,12 +162,15 @@ export class Hunter extends Professor {
     const budget =
       s.script || s.concealed || !this.line
         ? dt * speed
-        : Math.min(dt * speed, Math.max(0, this.p.distanceTo(player) - 0.63));
+        : Math.min(
+            dt * speed,
+            Math.max(
+              0,
+              this.p.distanceTo(player) -
+                (a.reach && !a.striking ? 0.98 : 0.63),
+            ),
+          );
     const moved = budget ? this.travel(dest, budget) : 0;
-    if (moved && (this.step -= moved) <= 0) {
-      audio.play("ghost", this.p, speed > 2 ? 1.04 : 0.84, !this.line);
-      this.step = speed > 2 ? 0.93 : 0.73;
-    }
     this.line = clear(this.p, player, blocks);
     const look = seeing ? player : (this.trail[0] ?? dest);
     const sweep = !s.script && a.mode === "search";
@@ -171,7 +190,30 @@ export class Hunter extends Professor {
             1.54,
             Math.cos(this.root.rotation.y) * 3,
           ).add(this.p);
-    this.pose(dt, t, gaze, moved ? speed : 0, s.bend, this.stun > 0);
+    this.reaching = T.MathUtils.damp(
+      this.reaching,
+      Math.min(1, a.reach * 1.84),
+      14,
+      dt,
+    );
+    this.pose(
+      dt,
+      t,
+      gaze,
+      moved > 0.00001 ? moved / dt : 0,
+      s.bend,
+      this.stun > 0,
+      false,
+      this.reaching,
+    );
+    const step = this.motion.takeStep();
+    if (step)
+      audio.play(
+        "ghost",
+        this.bones["foot_" + step].getWorldPosition(v()),
+        (speed > 2 ? 0.95 : 0.78) * (step === "l" ? 1 : 0.73),
+        !this.line,
+      );
     for (const { bone, shade } of this.soles) {
       const step = this.root.worldToLocal(bone.getWorldPosition(v()));
       shade.visible = !onStairs(this.p) && s.bend < 0.2;

@@ -1,11 +1,11 @@
+import { addFringe } from "./complexion";
 import * as T from "three";
 import { body } from "./assets";
 import { group, v, PI } from "./model";
 import { clamp } from "./rules";
 
-// Offsets in the calibrated GLB head space. The bone pivot is at the throat.
-const eyes = v(0, 0.216, 0.105);
-const pitchAxis = v(1, 0, 0);
+import { BodyPose } from "./rig";
+
 export class Professor {
   root = group();
   rig = body();
@@ -17,6 +17,7 @@ export class Professor {
     T.AnimationClip.findByName(this.rig.actions, "idle_breathe")!,
   );
   bones: Record<string, T.Bone> = {};
+  motion: BodyPose;
   hips = v();
   animated: { bone: T.Bone; q: T.Quaternion }[] = [];
   shapes: T.Mesh[] = [];
@@ -26,6 +27,7 @@ export class Professor {
   nextTwitch = 1.9;
   twitchEnd = 0;
   bend = 0;
+  flinch = 0;
   mirrorPlane = new T.Plane(v(0, 1, 0), 10);
   constructor(mirror = false) {
     this.root.add(this.rig.model);
@@ -38,41 +40,21 @@ export class Professor {
       if (n instanceof T.Mesh) {
         if (n.morphTargetDictionary) this.shapes.push(n);
         if (mirror) {
-          n.material = n.material.clone();
+          const mat = n.material;
+          n.material = mat.clone();
+          n.material.onBeforeCompile = mat.onBeforeCompile;
           n.material.clippingPlanes = [this.mirrorPlane];
         }
       }
     });
+    this.motion = new BodyPose(this.root, this.rig.model, this.bones);
+    addFringe(this.bones.head);
     this.hips.copy(this.bones.pelvis.position);
     this.walk.play().setEffectiveWeight(0);
     this.idle.play();
   }
   get eye() {
-    return this.bones.head.localToWorld(eyes.clone());
-  }
-  // Rotate around the character's lateral axis, independent of each limb's bone roll.
-  private flex(b: T.Bone, radians: number) {
-    const inv = b.parent!.getWorldQuaternion(new T.Quaternion()).invert();
-    const axis = pitchAxis
-      .clone()
-      .applyQuaternion(this.root.quaternion)
-      .applyQuaternion(inv);
-    b.quaternion.premultiply(
-      new T.Quaternion().setFromAxisAngle(axis, radians),
-    );
-  }
-  // Plant the elbows to either side of the face, then reach along the floor.
-  private aimLimb(b: T.Bone, direction: T.Vector3, amount: number) {
-    const inv = b.parent!.getWorldQuaternion(new T.Quaternion()).invert();
-    const target = direction
-      .normalize()
-      .applyQuaternion(this.root.quaternion)
-      .applyQuaternion(inv);
-    const diff = new T.Quaternion().setFromUnitVectors(
-      v(0, 1, 0).applyQuaternion(b.quaternion),
-      target,
-    );
-    b.quaternion.premultiply(new T.Quaternion().slerp(diff, amount));
+    return this.motion.eye;
   }
   pose(
     dt: number,
@@ -82,6 +64,7 @@ export class Professor {
     bend = 0,
     stunned = false,
     kill = false,
+    reachFor = 0,
   ) {
     const b = this.bones;
     // Mixer skips constant tracks. Restore the pre-overlay sample before evaluating it.
@@ -95,59 +78,9 @@ export class Professor {
     this.mixer.update(dt);
     for (const a of this.animated) a.q.copy(a.bone.quaternion);
     this.bend = bend;
-    if (bend > 0) {
-      const ankle = b.foot_l.getWorldPosition(v());
-      for (const side of ["l", "r"]) {
-        this.flex(b["thigh_" + side], -1.24 * bend);
-        this.flex(b["calf_" + side], 2.52 * bend);
-        this.flex(b["foot_" + side], -1.28 * bend);
-      }
-      // Countertranslate the pelvis through the rig root, pinning the ankle to the floor.
-      const delta = ankle
-        .sub(b.foot_l.getWorldPosition(v()))
-        .applyQuaternion(this.root.quaternion.clone().invert());
-      // Pelvis is parented to the rotated Root bone. Bring the foot correction into that space.
-      b.pelvis.position.add(
-        delta.applyQuaternion(b.Root.quaternion.clone().invert()),
-      );
-      this.flex(b.spine_01, 1.18 * bend);
-      this.flex(b.spine_02, 0.56 * bend);
-      this.flex(b.spine_03, 0.41 * bend);
-      this.flex(b.neck_01, -0.82 * bend);
-      this.flex(b.head, -1.33 * bend);
-      for (const side of ["l", "r"]) {
-        const sign = side === "l" ? 1 : -1;
-        this.aimLimb(
-          b["upperarm_" + side],
-          v(sign * 0.187, -0.113, -0.08),
-          bend,
-        );
-        this.aimLimb(
-          b["lowerarm_" + side],
-          v(sign * 0.014, -0.016, 0.23),
-          bend,
-        );
-        this.aimLimb(b["hand_" + side], v(-sign * 0.033, 0.005, 0.135), bend);
-      }
-    }
-    b.spine_02.rotateX(0.14 * (1 - bend));
-    b.clavicle_r.rotateZ(0.132 * (1 - bend));
-    // Relax the guard pose. Keep the right wrist hanging lower, and restore arm swing when moving.
-    for (const side of ["l", "r"]) {
-      const sign = side === "l" ? 1 : -1,
-        rest = (1 - bend) * (1 - 0.73 * w);
-      this.aimLimb(
-        b["upperarm_" + side],
-        v(sign * 0.071, -0.236, -0.023),
-        rest * 0.78,
-      );
-      this.aimLimb(
-        b["lowerarm_" + side],
-        v(sign * 0.012, -0.225, sign === 1 ? 0.061 : 0.038),
-        rest * 0.92,
-      );
-      this.aimLimb(b["hand_" + side], v(-sign * 0.017, -0.108, 0.051), rest);
-    }
+    this.motion.start();
+    this.flinch = T.MathUtils.damp(this.flinch, +stunned, stunned ? 19 : 9, dt);
+    this.motion.solve(dt, t, speed, w, bend, this.flinch, reachFor);
     const local = target
       .clone()
       .sub(this.eye)
@@ -170,8 +103,14 @@ export class Professor {
     }
     const twitch = this.tilt * Math.exp(-Math.max(0, t - this.twitchEnd) * 8);
     b.neck_01.rotateY(this.neckYaw * 0.38);
-    b.head.rotateY(this.neckYaw * 0.62);
-    b.head.rotateX(stunned ? -0.72 : this.neckPitch - 0.14 * (1 - bend));
+    b.head.rotateY(this.neckYaw * 0.62 + this.flinch * 0.53);
+    b.head.rotateX(
+      T.MathUtils.lerp(
+        this.neckPitch - (0.17 + w * 0.095 + 0.12 * reachFor) * (1 - bend),
+        -0.46,
+        this.flinch,
+      ),
+    );
     b.head.rotateZ(-0.18 + twitch - 0.265 * bend);
     for (const mesh of this.shapes) {
       const set = (key: string, value: number) => {
@@ -188,15 +127,18 @@ export class Professor {
                 0.15 +
                   0.42 * clamp(1 - dist / 4) +
                   0.1 * Math.sin(t * 12) +
-                  0.18 * bend,
+                  0.18 * bend +
+                  0.27 * reachFor,
                 0.09,
                 0.88,
               ),
       );
       set("look_left", clamp(this.neckYaw * 0.37));
       set("look_right", clamp(-this.neckYaw * 0.37));
-      set("blink_left", stunned ? 0.84 : 0);
-      set("blink_right", stunned ? 0.96 : 0);
+      set("look_up", clamp(-this.neckPitch * 0.43));
+      set("look_down", clamp(this.neckPitch * 0.49));
+      set("blink_left", this.flinch * 0.87);
+      set("blink_right", this.flinch * 0.97);
     }
   }
 }

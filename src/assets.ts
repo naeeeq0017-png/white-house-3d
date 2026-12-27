@@ -1,3 +1,4 @@
+import { ageMaterials } from "./complexion";
 import * as T from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
@@ -22,7 +23,10 @@ export async function loadModels() {
       model.scene.traverse((o) => {
         if (o instanceof T.Mesh) {
           o.castShadow = o.receiveShadow = true;
-          if (o instanceof T.SkinnedMesh) o.frustumCulled = false;
+          if (o instanceof T.SkinnedMesh) {
+            o.frustumCulled = false;
+            if (name === "professor") ageMaterials(o);
+          }
           if (o.material.name.includes("glass")) {
             o.material.transparent = true;
             o.material.opacity = 0.24;

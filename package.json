@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "qa": "npm run build && node tests/edge.mjs"
+    "qa": "npm run build && node tests/edge.mjs",
+    "qa:play": "node tests/live.mjs"
   },
   "type": "module",
   "dependencies": {

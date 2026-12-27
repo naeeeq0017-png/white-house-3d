@@ -172,13 +172,32 @@ button:disabled {
 #focus {
   width: 20vw;
   height: 19vh;
-  border: 2px solid;
-  mask: conic-gradient(at 24px 19px, transparent 0 25%, black 0 100%) 0 0/50%
-    50%;
-  mask:
-    linear-gradient(90deg, #000 8%, transparent 8% 92%, #000 92%) 0 0/100% 100%,
-    linear-gradient(#000 15%, transparent 15% 85%, #000 85%);
-  mask-composite: intersect;
+}
+#focus i {
+  position: absolute;
+  width: 8%;
+  height: 15%;
+  border: solid currentColor;
+}
+#focus i:nth-child(1) {
+  left: 0;
+  top: 0;
+  border-width: 2px 0 0 2px;
+}
+#focus i:nth-child(2) {
+  right: 0;
+  top: 0;
+  border-width: 2px 2px 0 0;
+}
+#focus i:nth-child(3) {
+  left: 0;
+  bottom: 0;
+  border-width: 0 0 2px 2px;
+}
+#focus i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+  border-width: 0 2px 2px 0;
 }
 .rec b {
   color: #a33b31;

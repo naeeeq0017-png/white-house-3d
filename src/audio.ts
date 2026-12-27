@@ -29,6 +29,7 @@ type Sound =
   | "step"
   | "creak"
   | "ghost"
+  | "rasp"
   | "chain"
   | "snap"
   | "thump"
@@ -326,6 +327,13 @@ export class AudioField {
             0.07,
           );
         noise(522, 0.86, 0.19);
+        break;
+      case "rasp":
+        // A short wet intake of breath and the scrape of a sleeve.
+        noise(415 + r * 83, 1.4, 0.41, 0, 0.23, 0.17);
+        noise(1120, 1.9, 0.32, 0.037, 0.15, 0.146);
+        noise(3016, 0.63, 0.26, 0.06, 0.045, 0.21);
+        tone(85 + r * 13, 137, 0.31, 0.063, 0.08, "triangle", 0.149);
         break;
       case "ghost":
         noise(544, 0.95, 0.29, 0, 0.28);

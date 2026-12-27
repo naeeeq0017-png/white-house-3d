@@ -87,10 +87,13 @@ export class Attention {
   memory = 0;
   sweep = 0;
   grace = 0;
+  reach = 0;
+  warning = 0;
   reset(grace = 0) {
     this.mode = "patrol";
     this.notice = this.memory = this.sweep = 0;
     this.grace = grace;
+    this.reach = this.warning = 0;
     this.source = undefined;
     this.target = { x: 0, y: 0, z: 0 };
   }
@@ -103,6 +106,7 @@ export class Attention {
     low: boolean,
   ) {
     this.grace = Math.max(0, this.grace - dt);
+    this.warning = Math.max(0, this.warning - dt);
     this.notice = seen
       ? Math.min(1, this.notice + dt / (lit ? 0.29 : low ? 0.86 : 0.51))
       : Math.max(0, this.notice - dt * 1.6);
@@ -123,6 +127,15 @@ export class Attention {
         this.sweep = 3.9;
       }
     } else if (this.mode === "search" && (this.sweep -= dt) <= 0) this.reset();
+    // A blind corner must offer the same reaction window as a straight hall.
+    // Breaking sight cancels the reach, even if the chase still has a target.
+    this.reach =
+      this.canGrab && seen && separation(observer, seen) < 1.54
+        ? Math.min(1, this.reach + dt / 0.68)
+        : 0;
+  }
+  get striking() {
+    return this.canGrab && this.reach >= 1;
   }
   get canGrab() {
     return this.mode === "chase" && !this.grace;

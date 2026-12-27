@@ -731,7 +731,7 @@ export class Game {
       s === "search"
         ? searchCue(this.searched).leave
           ? v(2.67, H, -3.86)
-          : v(-3.6, H, 1.746)
+          : v(-3.61, H, 1.746)
         : undefined;
     this.breathGrace = Math.max(0, this.breathGrace - dt);
     const target =
@@ -788,7 +788,6 @@ export class Game {
             dt,
             13,
           );
-          h.p.x = damp(h.p.x, -3.61, dt);
         }
         if (prev === 0 && !this.heardBed) {
           this.heardBed = true;
@@ -818,7 +817,7 @@ export class Game {
       s !== "escape" &&
       s !== "ending" &&
       contact &&
-      h.attention.canGrab &&
+      h.attention.striking &&
       !this.hidden &&
       distance < 0.79 &&
       this.hideBlend < 0.5

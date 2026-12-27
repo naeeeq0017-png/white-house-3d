@@ -140,3 +140,28 @@ test("retry gives a safe separation without reverting clues or a collected crowb
     assert.equal(s.phone, "hung-up");
   }
 });
+
+test("a close encounter has a warning, requires continuous sight and is interrupted by flash", () => {
+  const mind = new Attention(),
+    player = { x: 0.36, y: 0, z: 0.55 };
+  const visibleFor = (seconds) => {
+    for (let i = 0; i < Math.round(seconds * 50); i++)
+      mind.tick(0.02, origin, player, undefined, true, false);
+  };
+  visibleFor(0.65);
+  assert.equal(mind.mode, "chase");
+  assert.ok(mind.reach > 0 && mind.reach < 1 && !mind.striking);
+  mind.tick(0.02, origin, undefined, undefined, true, false);
+  assert.equal(mind.reach, 0);
+  visibleFor(0.58);
+  assert.ok(!mind.striking);
+  visibleFor(0.14);
+  assert.ok(mind.striking);
+  mind.reset(0.55);
+  visibleFor(0.68);
+  assert.ok(!mind.striking);
+  visibleFor(0.72);
+  assert.ok(mind.striking);
+  mind.tick(0.02, origin, p, undefined, true, false);
+  assert.ok(!mind.striking);
+});
