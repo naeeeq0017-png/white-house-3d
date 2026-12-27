@@ -25,6 +25,7 @@ const subtitles: Record<Voice, string> = {
 };
 type Foley = "rotary-ring" | "floor-creak" | "door-slide" | "sting-scare";
 type Sound =
+  | "chime"
   | "step"
   | "creak"
   | "ghost"
@@ -44,6 +45,9 @@ type Sound =
 export class AudioField {
   ctx = new AudioContext();
   master = this.ctx.createGain();
+  compressor = this.ctx.createDynamicsCompressor();
+  effects = this.ctx.createGain();
+  sources = new Set<AudioScheduledSourceNode>();
   noise = this.ctx.createBuffer(
     1,
     this.ctx.sampleRate * 2,
@@ -65,8 +69,14 @@ export class AudioField {
     const c = this.ctx;
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    const compressor = c.createDynamicsCompressor();
-    this.master.gain.value = 0.64;
+    const compressor = this.compressor;
+    compressor.threshold.value = -16;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 5;
+    compressor.attack.value = 0.004;
+    compressor.release.value = 0.23;
+    this.effects.connect(this.master);
+    this.master.gain.value = 0.69;
     this.master.connect(compressor).connect(c.destination);
   }
   async load() {
@@ -96,22 +106,22 @@ export class AudioField {
     rain.loop = true;
     this.rain.type = "lowpass";
     const level = this.ctx.createGain();
-    level.gain.value = 0.36;
-    rain.connect(this.rain).connect(level).connect(this.master);
+    level.gain.value = 0.32;
+    rain.connect(this.rain).connect(level).connect(this.effects);
     rain.start();
 
     for (const f of [39, 41, 53]) {
       const o = this.ctx.createOscillator(),
         g = this.ctx.createGain();
       o.frequency.value = f;
-      g.gain.value = 0.053;
-      o.connect(g).connect(this.master);
+      g.gain.value = 0.021;
+      o.connect(g).connect(this.effects);
       o.start();
     }
     const hum = this.ctx.createOscillator(),
       g = this.ctx.createGain();
     hum.frequency.value = 106;
-    g.gain.value = 0.025;
+    g.gain.value = 0.014;
     hum.connect(g).connect(this.pan({ x: -5, y: 1, z: -2 }));
     hum.start();
   }
@@ -140,16 +150,28 @@ export class AudioField {
     l.forwardY.value = d.y;
     l.forwardZ.value = d.z;
   }
-  pan(p?: Pos) {
-    if (!p) return this.master;
+  private track(source: AudioScheduledSourceNode) {
+    this.sources.add(source);
+    source.onended = () => this.sources.delete(source);
+  }
+  pan(p?: Pos, voice = false, muffled = false) {
+    const dest = voice ? this.master : this.effects;
+    if (!p) return dest;
     const node = this.ctx.createPanner();
     node.panningModel = "HRTF";
-    node.refDistance = 1.84;
-    node.rolloffFactor = 0.83;
+    node.refDistance = 1.63;
+    node.rolloffFactor = 0.76;
     node.positionX.value = p.x;
     node.positionY.value = p.y;
     node.positionZ.value = p.z;
-    node.connect(this.master);
+    if (muffled) {
+      const filter = this.ctx.createBiquadFilter();
+      filter.frequency.value = 485;
+      filter.Q.value = 0.35;
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0.61;
+      node.connect(filter).connect(gain).connect(dest);
+    } else node.connect(dest);
     return node;
   }
   foley(name: Foley, p?: Pos, vol = 1, loop = false) {
@@ -157,8 +179,9 @@ export class AudioField {
       src = c.createBufferSource(),
       level = c.createGain();
     src.buffer = this.clips.get("sfx-" + name)!;
+    this.track(src);
     src.loop = loop;
-    level.gain.value = vol;
+    level.gain.value = vol * (name === "sting-scare" ? 0.57 : 1);
     src.connect(level).connect(this.pan(p));
     src.start();
     if (loop) this.ring = src;
@@ -169,7 +192,17 @@ export class AudioField {
     this.nextSting = this.ctx.currentTime + 1.6;
     this.foley("sting-scare");
   }
+  reset() {
+    for (const source of this.sources) source.stop();
+    this.sources.clear();
+    this.ring = undefined;
+    this.nextSting = 0;
+    this.silence();
+  }
   silence() {
+    const gain = this.effects.gain;
+    gain.cancelScheduledValues(this.ctx.currentTime);
+    gain.setTargetAtTime(1, this.ctx.currentTime, 0.08);
     this.queue.forEach((q) => q.source.stop());
     this.queue = [];
     this.lastVoice = 0;
@@ -177,10 +210,15 @@ export class AudioField {
   voice(name: Voice, p: Pos, end?: Pos) {
     const c = this.ctx,
       src = c.createBufferSource(),
-      pan = this.pan(p) as PannerNode;
+      pan = this.pan(p, true) as PannerNode;
+    if (name === "rotary-call" || name === "under-bed") this.silence();
+    this.track(src);
     src.buffer = this.clips.get("vo-" + name)!;
     const at = Math.max(c.currentTime, this.lastVoice);
     this.lastVoice = at + src.buffer.duration + 0.12;
+    const gain = this.effects.gain;
+    gain.setTargetAtTime(0.51, at, 0.055);
+    gain.setTargetAtTime(1, this.lastVoice, 0.24);
     pan.refDistance = 3.6;
     pan.rolloffFactor = 0.55;
     this.queue.push({
@@ -191,6 +229,9 @@ export class AudioField {
     });
     if (end) {
       const t = at + src.buffer.duration * 0.84;
+      pan.positionX.setValueAtTime(p.x, at);
+      pan.positionY.setValueAtTime(p.y, at);
+      pan.positionZ.setValueAtTime(p.z, at);
       pan.positionX.linearRampToValueAtTime(end.x, t);
       pan.positionY.linearRampToValueAtTime(end.y, t);
       pan.positionZ.linearRampToValueAtTime(end.z, t);
@@ -199,9 +240,10 @@ export class AudioField {
     src.start(at);
     return this.lastVoice;
   }
-  play(name: Sound, p?: Pos, volume = 1) {
+  play(name: Sound, p?: Pos, volume = 1, muffled = false) {
     const c = this.ctx,
-      dest = this.pan(p),
+      dest = this.pan(p, false, muffled),
+      track = (s: AudioScheduledSourceNode) => this.track(s),
       now = c.currentTime;
     function envelope(
       node: AudioNode,
@@ -231,6 +273,7 @@ export class AudioField {
       o.frequency.setValueAtTime(f, t);
       o.frequency.exponentialRampToValueAtTime(to, t + len);
       envelope(o, t, len, amp, attack);
+      track(o);
       o.start(t);
       o.stop(t + len);
     }
@@ -252,11 +295,24 @@ export class AudioField {
       filter.Q.value = q;
       src.connect(filter);
       envelope(filter, t, len, amp, attack);
+      track(src);
       src.start(t, Math.random());
       src.stop(t + len);
     };
     const r = Math.random();
     switch (name) {
+      case "chime":
+        for (const [f, g] of [
+          [216, 0.14],
+          [433, 0.09],
+          [571, 0.071],
+          [927, 0.043],
+          [1314, 0.023],
+        ]) {
+          tone(f, f * 0.996, 2.68, g, 0.02);
+        }
+        noise(590, 0.24, 0.12);
+        break;
       case "creak":
       case "door":
         for (let i = 0; i < 6; i++)
@@ -273,8 +329,9 @@ export class AudioField {
         break;
       case "ghost":
         noise(544, 0.95, 0.29, 0, 0.28);
-        tone(87, 30, 0.82, 0.46, 0.26);
-        noise(126, 0.59, 1, 0.28);
+        noise(1430, 0.29, 0.18, 0.07, 0.028);
+        tone(87, 36, 0.69, 0.33, 0.16);
+        noise(126, 0.59, 0.8, 0.18);
         break;
       case "step":
         noise(143, 0.33, 0.51);
@@ -285,7 +342,7 @@ export class AudioField {
       case "chain":
         for (let i = 0; i < 12; i++) {
           const f = 528 + Math.random() * 3700;
-          tone(f, f * 0.94, 0.29 + r * 0.51, 0.064, i * 0.022);
+          tone(f, f * 0.94, 0.29 + r * 0.51, 0.034, i * 0.022);
         }
         noise(2380, 0.5, 0.33);
         if (name === "snap") tone(156, 32, 1.6, 0.54);
@@ -305,7 +362,7 @@ export class AudioField {
       case "camera":
         noise(1600, 0.13, 0.46);
         noise(740, 0.19, 0.38, 0.099);
-        tone(1800, 6800, 4.5, 0.023, 0.14, "sine", 1.24);
+        tone(1800, 6800, 4.5, 0.012, 0.14, "sine", 1.24);
         tone(3450, 3450, 0.12, 0.025, 4.5);
         break;
       case "tick":

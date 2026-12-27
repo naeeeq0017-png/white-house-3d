@@ -24,8 +24,13 @@ async function boot() {
   }
   start.onclick = enter;
   el("resume").onclick = enter;
-  el("again").onclick = () =>
-    game.mode === "end" ? location.reload() : enter();
+  function restart() {
+    game.audio.reset();
+    void game.audio.ctx.close();
+    location.reload();
+  }
+  el("restart").onclick = restart;
+  el("again").onclick = () => (game.mode === "end" ? restart() : enter());
   el("sensitivity").oninput = (e) =>
     (game.sensitivity = Number((e.target as HTMLInputElement).value) / 100);
   document.addEventListener("pointerlockchange", () => {

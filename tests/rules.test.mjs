@@ -7,7 +7,6 @@ import {
   path,
   Story,
   searchCue,
-  stairVisitor,
   act,
   exposed,
   concealed,
@@ -81,12 +80,6 @@ test("unplugged rotary rings once after the first unique clue and blocks the mir
   assert.equal(s.phone, "listening");
   s.advance("hangup");
   assert.equal(s.stage, "mirror");
-  assert.ok(
-    !stairVisitor(-0.01) &&
-      stairVisitor(0) &&
-      stairVisitor(0.84) &&
-      !stairVisitor(0.85),
-  );
 });
 test("the bedside search shows bare feet, bows, stares, rises, then clears the room", () => {
   assert.equal(searchCue(1.9).bend, 0);

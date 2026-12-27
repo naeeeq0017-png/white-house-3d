@@ -51,7 +51,7 @@ export function stain(
   return o;
 }
 let shade: T.MeshBasicMaterial | undefined;
-function shadow(
+export function shadow(
   x: number,
   y: number,
   z: number,
@@ -72,7 +72,9 @@ function shadow(
         c.fillRect(0, 0, 96, 96);
       }),
     });
-  face(shade, x, y, z, width, depth, parent).rotation.x = -PI / 2;
+  const mark = face(shade, x, y, z, width, depth, parent);
+  mark.rotation.x = -PI / 2;
+  return mark;
 }
 export function shaft(
   x: number,
@@ -403,6 +405,13 @@ function washitsu(m: Mats) {
 export function showa(m: Mats) {
   const { red, rocker, pos } = washitsu(m),
     hallway = hall(m);
+  for (const x of [3.29, 3.74])
+    for (const z of [0.743, 1.655]) shadow(x, 0.006, z, 0.38, 0.46);
+  for (const x of [-4.73, -2.49]) shadow(x, H + 0.006, 2.49, 0.64, 0.72, upper);
+  for (const z of [-1.16, 3.37]) shadow(1.2, 0.004, z, 7.14, 0.46);
+  shadow(2, 0.006, -0.88, 2.71, 1.33);
+  shadow(0.07, H + 0.007, 2.49, 2.64, 1.49, upper);
+  shadow(2.63, H + 0.007, 3.21, 3.13, 1.91, upper);
   shadow(3.62, 0.005, 1.2, 1.51, 1.87);
   shadow(2.32, 0.007, 4.53, 2.67, 1.53);
   shadow(-4, 0.045, 1.77, 2.8, 3.72);
@@ -411,10 +420,7 @@ export function showa(m: Mats) {
   shadow(-4.76, 0.045, 3.997, 1.5, 1.6);
   shadow(0.94, -0.123, 4.12, 1.36, 1.17);
   shadow(-3.61, H + 0.005, 3.42, 3.94, 4.8, upper);
-  for (const s of [-1, 1]) {
-    shadow(-3.61 + s * 0.23, H + 0.005, 1.81, 0.39, 0.69, upper);
-    shadow(-3.61 + s * 0.389, H + 0.005, 2.21, 0.32, 0.49, upper);
-  }
+
   for (const z of [-4.68, -2.96]) shadow(0, H + 0.007, z, 17, 0.79, upper);
   for (const x of [-5.48, 3.44]) shadow(x, 0.048, 1.37, 1.24, 8.5);
   const { bulb, flame, filament, pendant, handle } = hallway;
@@ -432,18 +438,7 @@ export function showa(m: Mats) {
       bulb.intensity = power * (4.35 + 0.29 * Math.sin(t * 13));
       flame.intensity = 1.52 + 0.11 * Math.sin(35 * t);
       red.intensity = 1.13 + 0.078 * Math.cos(t * 33);
-      handle.position.y = T.MathUtils.damp(
-        handle.position.y,
-        call ? 1.53 : 1.145,
-        14,
-        dt,
-      );
-      handle.rotation.x = T.MathUtils.damp(
-        handle.rotation.x,
-        call ? 0.94 : 0,
-        14,
-        dt,
-      );
+      handle.visible = !call;
       for (let i = 0; i < pos.count; i++) {
         const h = (t * 0.23 + i / pos.count) % 1;
         pos.setXYZ(

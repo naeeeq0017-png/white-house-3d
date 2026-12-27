@@ -44,19 +44,50 @@ export function move(p: Pos, dx: number, dz: number, blocks: Block[]) {
     tryStep(p.x, p.z + dz / n);
   }
 }
-export function clear(a: Pos, b: Pos, blocks: Block[]) {
-  const n = dist(a, b) / 0.1;
+// Floor height is measured at the feet. A vertical ray through a slab is
+// obstructed even when the horizontal separation is zero.
+export function clear(a: Pos, b: Pos, blocks: Block[], width = 0.008) {
+  const n = Math.ceil(Math.hypot(dist(a, b), b.y - a.y) / 0.12);
   for (let i = 1; i < n; i++) {
-    const t = i / n,
-      x = a.x + (b.x - a.x) * t,
-      z = a.z + (b.z - a.z) * t,
-      y = a.y + (b.y - a.y) * t;
-    if (
-      Math.abs(y - (onStairs({ x, z }) ? stairHeight(z) : y > H / 2 ? H : 0)) >
-        0.65 ||
-      blocksAt(blocks, x, z, y > H / 2 ? 1 : 0, 0.01)
-    )
-      return false;
+    const f = i / n,
+      x = a.x + (b.x - a.x) * f,
+      z = a.z + (b.z - a.z) * f,
+      y = a.y + (b.y - a.y) * f;
+    const floor = onStairs({ x, z }) ? stairHeight(z) : y > H / 2 ? H : 0;
+    if (Math.abs(floor - y) > (width > 0.1 ? 0.13 : 0.65)) return false;
+  }
+  // Clip the segment against each expanded rectangle, including grazing
+  // corners between samples. Split at mid-flight for storey-specific walls.
+  for (const wall of blocks) {
+    if (wall.disabled) continue;
+    let lo = 0,
+      hi = 1;
+    if (wall.level !== -1) {
+      const up = wall.level === 1,
+        startUp = a.y > H / 2,
+        endUp = b.y > H / 2;
+      if (startUp !== up && endUp !== up) continue;
+      if (startUp !== endUp) {
+        const split = (H / 2 - a.y) / (b.y - a.y);
+        if (startUp === up) hi = split;
+        else lo = split;
+      }
+    }
+    for (const axis of ["x", "z"] as const) {
+      const r = (axis === "x" ? wall.w : wall.d) / 2 + width,
+        delta = b[axis] - a[axis],
+        off = wall[axis] - a[axis];
+      if (delta === 0) {
+        if (Math.abs(off) >= r) lo = 2;
+      } else {
+        const u = (off - r) / delta,
+          v = (off + r) / delta;
+        lo = Math.max(lo, Math.min(u, v));
+        hi = Math.min(hi, Math.max(u, v));
+      }
+      if (lo >= hi) break;
+    }
+    if (lo < hi) return false;
   }
   return true;
 }
@@ -66,9 +97,7 @@ export function path(start: Pos, end: Pos, blocks: Block[]) {
   const key = (p: Pos) =>
     Math.round(p.x * 4) + 50 * Math.round(p.z * 4) + (p.y > H / 2 ? 2500 : 0);
   const root = {
-    x: Math.round(start.x * 4) / 4,
-    y: start.y,
-    z: Math.round(start.z * 4) / 4,
+    ...start,
   };
   const queue = [root],
     parents = [-1],
@@ -89,15 +118,16 @@ export function path(start: Pos, end: Pos, blocks: Block[]) {
       [0.25, 0],
       [-0.25, 0],
     ]) {
-      const x = p.x + dx,
-        z = p.z + dz;
+      const x = Math.round(p.x * 4) / 4 + dx,
+        z = Math.round(p.z * 4) / 4 + dz;
       if (Math.abs(x) > 5.75 || Math.abs(z) > 4.75) continue;
       const y = onStairs({ x, z }) ? stairHeight(z) : p.y > H / 2 ? H : 0;
       const q = { x, y, z };
       if (
         Math.abs(y - p.y) > 0.2 ||
         used.has(key(q)) ||
-        blocksAt(blocks, x, z, y > H / 2 ? 1 : 0, 0.19)
+        blocksAt(blocks, x, z, y > H / 2 ? 1 : 0, 0.206) ||
+        (i === 0 && !clear(start, q, blocks, 0.205))
       )
         continue;
       used.add(key(q));
@@ -105,11 +135,15 @@ export function path(start: Pos, end: Pos, blocks: Block[]) {
       queue.push(q);
     }
   }
-  const points = [];
+  const points = [],
+    last = queue[index];
   while (index > 0) {
     points.push(queue[index]);
     index = parents[index];
   }
+  // Keep the continuous end point on the last segment when possible.
+  if (clear(last, end, blocks, 0.205))
+    points.unshift({ x: end.x, y: end.y, z: end.z });
   return points.reverse();
 }
 export const stages = [
@@ -169,5 +203,3 @@ export function searchCue(seconds: number) {
     done: seconds >= 15,
   };
 }
-export const stairVisitor = (sinceHangup: number) =>
-  sinceHangup >= 0 && sinceHangup < 0.85;

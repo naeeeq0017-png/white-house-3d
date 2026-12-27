@@ -1,6 +1,6 @@
 import * as T from "three";
-import { scene, at, v, rand, tex } from "./model";
-import { clamp } from "./rules";
+import { blocks, scene, at, v, rand, tex } from "./model";
+import { clamp, blocksAt, H } from "./rules";
 export const renderer = new T.WebGLRenderer({
   powerPreference: "high-performance",
   antialias: false,
@@ -128,7 +128,7 @@ vec2 delta=p*(.00068+panic*(.004+.015*beat));
 vec3 c=vec3(texture2D(frame,uv+delta).r,texture2D(frame,uv).g,texture2D(frame,uv-delta).b);
 float y=dot(c,vec3(.28,.58,.14));
 // Lift dim wood and door frames after the torch goes out. Leave highlights alone.
-c+=adapted*vec3(.8,1.,1.1)*sqrt(max(y,0.))*.123*(1.-smoothstep(.01,.133,y));
+c+=(.069+adapted*.099)*(1.-yard)*vec3(.8,1.,1.1)*sqrt(max(y,0.))*(1.-smoothstep(.01,.133,y));
 c=mix(c,vec3(y),.21);
 c+=vec3(.0021,.004,.0051)*(1.-smoothstep(.002,.18,y))*(1.-.56*yard);
 c=mix(c,c*vec3(.78,.94,1.05),.5*yard);
@@ -139,7 +139,7 @@ gl_FragColor=vec4(c,1.);
 #include <colorspace_fragment>
 float grain=fract(52.982*fract(dot(gl_FragCoord.xy+floor(time*24.)*13.,vec2(.06711056,.00583715))))-.5;
 c=gl_FragColor.rgb;
-c*=1.-smoothstep(.035,.53,r)*(.61+.15*fear);
+c*=1.-smoothstep(.035,.53,r)*(.52+.14*fear);
 c+=grain*(.032+dv*.043+fear*.025)-dv*.017*(1.+sin(gl_FragCoord.y*2.1));
 gl_FragColor=vec4(c*fade,1.);
 }`,
@@ -250,19 +250,44 @@ export function draw(
   core.target.position.copy(camera.position).addScaledVector(dir, 3.5);
   core.target.position.y += bob;
   const strength = torch
-    ? fear > 0.38 && Math.sin(t * 39) * Math.cos(t * 17) > 1.2 - fear
-      ? 0.045
+    ? fear > 0.38 && Math.sin(t * 39) * Math.cos(t * 17) > 1.43 - fear * 0.7
+      ? 0.26
       : 1 - 0.05 * fear * rand()
     : 0;
   const compensation = clamp((distance - 0.42) / 1.85, 0.055, 1) ** 1.68;
-  core.intensity = 51 * strength * compensation;
-  spill.intensity = 4.75 * strength * Math.sqrt(compensation);
+  // Expose for nearby walls and doors as well as the approaching face.
+  let bounce = 1;
+  if (strength) {
+    const p = camera.position;
+    for (let r = 0.22; r < 1.78; r += 0.07) {
+      const y = p.y + dir.y * r;
+      if (
+        y < 0.05 ||
+        y > 6.12 ||
+        blocksAt(
+          blocks,
+          p.x + dir.x * r,
+          p.z + dir.z * r,
+          p.y > H ? 1 : 0,
+          0.025,
+        )
+      ) {
+        bounce = clamp((r / 1.75) ** 1.48, 0.07, 1);
+        break;
+      }
+    }
+  }
+  const ev = Math.min(bounce, compensation);
+  core.intensity = 46 * strength * ev;
+  spill.intensity = 6.4 * strength * Math.sqrt(ev);
   flash.intensity = burst * 64;
-  core.castShadow = !!strength;
+  // Changing castShadow recompiles every lit material during a hiding sequence.
+  renderer.shadowMap.autoUpdate = !!strength;
+  sky.visible = yard;
   sky.position.copy(camera.position);
   sky.material.uniforms.time.value = t;
   moon.intensity = yard ? 3.55 : 0;
-  hemi.intensity = yard ? 1.12 : 0.04;
+  hemi.intensity = yard ? 1.12 : 0.082;
   ambient.intensity = yard ? 0.09 : 0.022;
   const d = dust.material.uniforms;
   d.time.value = t;
